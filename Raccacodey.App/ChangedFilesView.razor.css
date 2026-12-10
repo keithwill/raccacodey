@@ -1,0 +1,24 @@
+.changes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.6rem;
+    /* As high as the button, so that the line stays in its place when that goes. */
+    min-height: 2rem;
+    margin-top: 0.5rem;
+    font-size: 0.8125rem;
+}
+
+.label {
+    color: var(--mud-palette-text-secondary);
+}
+
+code {
+    overflow-wrap: anywhere;
+}
+
+ul {
+    margin: 0.25rem 0 0 1.25rem;
+    list-style: disc;
+    overflow-wrap: anywhere;
+}

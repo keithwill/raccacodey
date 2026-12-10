@@ -2,7 +2,7 @@
    deletes, so that holding Enter in the menu would be enough. *@
 <MudDialog DefaultFocus="DefaultFocus.FirstChild">
     <DialogContent>
-        <div class="question">“@Title” will be deleted. This can't be undone.</div>
+        <div class="question">“@Title” will be deleted@(HasScratchFiles ? ", and so will the files in its scratch folder" : null). This can't be undone.</div>
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
@@ -15,4 +15,7 @@
 
     /// <summary>The title of the chat.</summary>
     [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>Whether files that the model made for this chat are deleted with it.</summary>
+    [Parameter, EditorRequired] public bool HasScratchFiles { get; set; }
 }

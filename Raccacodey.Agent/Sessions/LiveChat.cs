@@ -274,6 +274,10 @@ public sealed class LiveChat
         return file.Success && scratch.Success && WriteRules.IsInside(file.Path, scratch.Path);
     }
 
+    /// <summary>The path of a file as the tools show it: relative to the working folder when it is inside
+    /// it, and absolute otherwise.</summary>
+    public string GetShownPath(string path) => ToolPaths.Display(Folder ?? ScratchFolder, path);
+
     /// <summary>Gives the chat a name, or takes it away for null or blank text.</summary>
     public void Rename(string? title)
     {

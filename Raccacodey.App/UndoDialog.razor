@@ -1,0 +1,26 @@
+@* Asks before Undo replaces files that something else may have changed. Cancel has the focus, as in
+   DeleteDialog. *@
+<MudDialog DefaultFocus="DefaultFocus.FirstChild">
+    <DialogContent>
+        @* Also true for a file that was edited between two changes of the turn, such as before trying again. *@
+        <div>These files may have other changes, made during this turn or after it:</div>
+        <ul>
+            @foreach (var file in Files)
+            {
+                <li><code>@file</code></li>
+            }
+        </ul>
+        <div>Undo puts them back as they were before this turn, and deletes those that the turn created. The other changes will be lost.</div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton OnClick="() => Dialog.Close()" Variant="Variant.Filled" Color="Color.Error">Undo</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+
+    /// <summary>The files that may have other changes, as they are to be shown.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Files { get; set; } = [];
+}

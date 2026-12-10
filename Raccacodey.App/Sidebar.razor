@@ -89,7 +89,11 @@
 
     private async Task DeleteAsync(ChatListItem item)
     {
-        var parameters = new DialogParameters<DeleteDialog> { { dialog => dialog.Title, item.Title } };
+        var parameters = new DialogParameters<DeleteDialog>
+        {
+            { dialog => dialog.Title, item.Title },
+            { dialog => dialog.HasScratchFiles, Chats.HasScratchFiles(item.Id) },
+        };
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
         var dialog = await Dialogs.ShowAsync<DeleteDialog>("Delete chat?", parameters, options);
         if (await dialog.Result is not { Canceled: false }) return;

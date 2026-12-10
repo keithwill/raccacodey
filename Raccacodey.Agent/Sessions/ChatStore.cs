@@ -80,6 +80,21 @@ public sealed class ChatStore
     internal void WriteChat(Guid id, SavedChat chat) =>
         AtomicFile.WriteAllText(_paths.ChatFile(id), JsonSerializer.Serialize(chat, JsonOptions));
 
+    /// <summary>Whether there are files anywhere in a chat's scratch folder. Empty folders don't
+    /// count.</summary>
+    internal bool HasScratchFiles(Guid id)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            // Not what links lead to, which deleting the chat leaves alone.
+            AttributesToSkip = FileAttributes.ReparsePoint,
+        };
+        var folder = _paths.ScratchFolder(id);
+        return Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*", options).Any();
+    }
+
     /// <summary>Removes a chat's folder with everything in it. Does nothing when there is none.</summary>
     internal void Delete(Guid id)
     {

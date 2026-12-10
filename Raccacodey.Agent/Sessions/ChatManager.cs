@@ -93,6 +93,10 @@ public sealed class ChatManager
         return deletion;
     }
 
+    /// <summary>Whether deleting a chat would delete files in its scratch folder. Doesn't open the
+    /// chat.</summary>
+    public bool HasScratchFiles(Guid id) => _dependencies.Store.HasScratchFiles(id);
+
     /// <summary>Stops every chat and waits for their last saves, and for chats that are being deleted,
     /// but for no more than 5 seconds. For when the app closes.</summary>
     public async Task StopAllAsync()

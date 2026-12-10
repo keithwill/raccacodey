@@ -64,10 +64,15 @@
             </MudAlert>
             break;
     }
+
+    @if (Turn.Status != TurnStatus.Running && Turn.ChangedFiles is { Count: > 0 } files)
+    {
+        <ChangedFilesView Chat="Chat" Turn="Turn" Files="files" CanUndo="CanUndo" />
+    }
 </div>
 
 @code {
-    private (TurnStatus Status, string? Error, int Items, bool CanContinue)? _rendered;
+    private (TurnStatus Status, string? Error, int Items, bool IsUndone, bool CanContinue, bool CanUndo)? _rendered;
 
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
 
@@ -78,10 +83,14 @@
 
     [Parameter] public EventCallback OnContinue { get; set; }
 
+    /// <summary>Whether to offer to undo this turn now. Any turn can be, while the chat isn't
+    /// running.</summary>
+    [Parameter] public bool CanUndo { get; set; }
+
     // The chat renders many times a second while a reply arrives, and earlier turns don't change.
     protected override bool ShouldRender()
     {
-        var current = (Turn.Status, Turn.Error, Turn.Items.Count, CanContinue);
+        var current = (Turn.Status, Turn.Error, Turn.Items.Count, Turn.IsUndone, CanContinue, CanUndo);
         if (current.Status != TurnStatus.Running && current == _rendered) return false;
         _rendered = current;
         return true;

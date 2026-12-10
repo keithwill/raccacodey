@@ -307,6 +307,15 @@ public class ChatFilesTests
         Assert.That(_chat.IsInScratchFolder("../a.txt"), Is.False);
     }
 
+    [Test]
+    public void ShownPath_IsRelativeInsideTheWorkingFolder()
+    {
+        var outside = Path.Combine(_chats.Paths.Root, "a.txt");
+
+        Assert.That(_chat.GetShownPath(Path.Combine(_work.Path, "src", "a.txt")), Is.EqualTo("src/a.txt"));
+        Assert.That(_chat.GetShownPath(outside), Is.EqualTo(outside.Replace(Path.DirectorySeparatorChar, '/')));
+    }
+
     /// <summary>Makes the model call the tool once for each of these, in one reply.</summary>
     private void Script(params Func<IFileChanger, Task<ToolResult>>[] calls)
     {

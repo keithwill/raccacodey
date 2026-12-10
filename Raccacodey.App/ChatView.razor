@@ -15,7 +15,8 @@
         <div class="turns">
             @foreach (var turn in _turns)
             {
-                <ChatTurnView @key="turn" Chat="Chat" Turn="turn" CanContinue="turn == _turnToContinue" OnContinue="Continue" />
+                <ChatTurnView @key="turn" Chat="Chat" Turn="turn" CanContinue="turn == _turnToContinue" OnContinue="Continue"
+                              CanUndo="!_isRunning && turn.CanUndo" />
             }
         </div>
     </div>
@@ -43,6 +44,7 @@
     private ElementReference _log;
     private IReadOnlyList<ChatTurn> _turns = [];
     private ChatTurn? _turnToContinue;
+    private bool _isRunning;
     private int _shownTurns = -1;
     private int _isRenderPlanned;
 
@@ -77,6 +79,7 @@
 
     private void ReadChat()
     {
+        _isRunning = Chat.IsRunning;
         var canContinue = Chat.CanContinue;
         _turns = Chat.Turns;
         _turnToContinue = canContinue ? _turns[^1] : null;

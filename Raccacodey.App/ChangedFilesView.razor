@@ -1,0 +1,75 @@
+@* The end of a turn that changed files: their names, and Undo. *@
+@inject IDialogService Dialogs
+
+<div class="changes">
+    <span class="label">@(Turn.IsUndone ? "Undone" : Files.Count == 1 ? "Changed 1 file" : $"Changed {Files.Count} files")</span>
+    @foreach (var file in Files)
+    {
+        <code>@Chat.GetShownPath(file)</code>
+    }
+    @if (!Turn.IsUndone)
+    {
+        @* Stays in its place while the chat runs, so that the text below it doesn't move. *@
+        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Undo" Disabled="!CanUndo" OnClick="UndoAsync">Undo</MudButton>
+    }
+</div>
+@if (_failures.Count > 0)
+{
+    <MudAlert Severity="Severity.Error" Class="mt-1">
+        @(_failures.Count == 1 ? "1 file" : $"{_failures.Count} files") couldn't be put back.@(_failures.Count < Files.Count ? " The rest of this turn's changes were undone." : null)
+        <ul>
+            @foreach (var failure in _failures)
+            {
+                <li><code>@Chat.GetShownPath(failure.Path)</code>: @failure.Error</li>
+            }
+        </ul>
+    </MudAlert>
+}
+
+@code {
+    private IReadOnlyList<UndoFailure> _failures = [];
+    private bool _isUndoing;
+
+    [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
+
+    [Parameter, EditorRequired] public ChatTurn Turn { get; set; } = null!;
+
+    /// <summary>The turn's <see cref="ChatTurn.ChangedFiles"/>.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Files { get; set; } = [];
+
+    /// <summary>Whether the turn can be undone now.</summary>
+    [Parameter] public bool CanUndo { get; set; }
+
+    private async Task UndoAsync()
+    {
+        // A double click would show the dialog twice.
+        if (_isUndoing) return;
+        _isUndoing = true;
+        try
+        {
+            _failures = [];
+            var replace = new List<string>();
+            var result = await Chat.UndoAsync(Turn, replace);
+            // Asks again if another file was changed while the dialog was open.
+            while (result.ChangedSince.Count > 0)
+            {
+                if (!await ConfirmAsync(result.ChangedSince)) return;
+                replace.AddRange(result.ChangedSince);
+                result = await Chat.UndoAsync(Turn, replace);
+            }
+            _failures = result.Failures;
+        }
+        finally
+        {
+            _isUndoing = false;
+        }
+    }
+
+    private async Task<bool> ConfirmAsync(IReadOnlyList<string> files)
+    {
+        var parameters = new DialogParameters<UndoDialog> { { dialog => dialog.Files, [.. files.Select(Chat.GetShownPath)] } };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        var dialog = await Dialogs.ShowAsync<UndoDialog>("Undo this turn?", parameters, options);
+        return await dialog.Result is { Canceled: false };
+    }
+}

@@ -3,6 +3,7 @@ using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tests.Chat;
+using Raccacodey.Agent.Tests.Storage;
 using Raccacodey.Agent.Tools;
 using static Raccacodey.Agent.Tests.Sessions.TestChats;
 
@@ -312,6 +313,27 @@ public class ChatManagerTests
 
         await _chats.Manager.DeleteAsync(first);
         Assert.That(Directory.Exists(_chats.Paths.SessionFolder(first)), Is.False);
+    }
+
+    [Test]
+    public async Task ScratchFiles_AreFoundWithoutOpeningTheChat()
+    {
+        _chats.Llm.EnqueueText("ok");
+        var chat = _chats.Manager.Create();
+        Assert.That(_chats.Manager.HasScratchFiles(chat.Id), Is.False, "Before the first message");
+        await chat.SendAsync("hi");
+        _chats.Reload();
+
+        var folder = Directory.CreateDirectory(Path.Combine(chat.ScratchFolder, "game", "src")).FullName;
+        var elsewhere = Directory.CreateDirectory(Path.Combine(_chats.Paths.Root, "project")).FullName;
+        File.WriteAllText(Path.Combine(elsewhere, "a.txt"), "a");
+        using var link = new FolderLink(Path.Combine(chat.ScratchFolder, "link"), elsewhere);
+        Assert.That(_chats.Manager.HasScratchFiles(chat.Id), Is.False, "Only folders and a link");
+
+        var file = Path.Combine(folder, "a.txt");
+        File.WriteAllText(file, "a");
+        File.SetAttributes(file, FileAttributes.Hidden);
+        Assert.That(_chats.Manager.HasScratchFiles(chat.Id), Is.True);
     }
 
     [Test]

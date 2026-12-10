@@ -1,0 +1,9 @@
+ul {
+    /* A long list scrolls, so that the text below it stays in view. */
+    max-height: 40vh;
+    margin: 0.5rem 0;
+    padding-left: 1.25rem;
+    overflow-y: auto;
+    list-style: disc;
+    overflow-wrap: anywhere;
+}
