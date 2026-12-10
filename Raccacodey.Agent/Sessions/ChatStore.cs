@@ -95,11 +95,39 @@ public sealed class ChatStore
         return Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*", options).Any();
     }
 
-    /// <summary>Removes a chat's folder with everything in it. Does nothing when there is none.</summary>
+    /// <summary>Removes a chat's folder with everything in it, but not what links in it lead to. Does
+    /// nothing when there is none.</summary>
     internal void Delete(Guid id)
     {
-        var folder = _paths.SessionFolder(id);
-        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        var folder = new DirectoryInfo(_paths.SessionFolder(id));
+        if (!folder.Exists) return;
+
+        RemoveObstacles(folder);
+        folder.Delete(recursive: true);
+    }
+
+    /// <summary>Removes links and clears the read-only attribute, at any depth. On Windows, deleting a
+    /// folder fails on junctions and on read-only files, such as those of a Git repository.</summary>
+    private static void RemoveObstacles(DirectoryInfo folder)
+    {
+        foreach (var entry in folder.GetFileSystemInfos())
+        {
+            var isReparsePoint = entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
+
+            // On other systems, this would change what a link leads to.
+            if (entry.Attributes.HasFlag(FileAttributes.ReadOnly) && (!isReparsePoint || OperatingSystem.IsWindows()))
+                entry.Attributes &= ~FileAttributes.ReadOnly;
+
+            if (isReparsePoint)
+            {
+                // Anything else, such as a mounted drive, must not be entered either.
+                if (entry.LinkTarget is not null) entry.Delete();
+            }
+            else if (entry is DirectoryInfo subfolder)
+            {
+                RemoveObstacles(subfolder);
+            }
+        }
     }
 
     private static T Read<T>(string path) where T : class =>

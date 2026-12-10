@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Text.Json;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
@@ -316,6 +318,66 @@ public class ChatManagerTests
     }
 
     [Test]
+    public async Task DeletingAChat_RemovesLinksButNotWhatTheyLeadTo()
+    {
+        var (first, _) = await SaveTwoAsync();
+        var scratch = _chats.Paths.ScratchFolder(first);
+        using var elsewhere = new TemporaryFolder();
+        var kept = elsewhere.WriteFile("sub/a.txt", "a");
+        File.SetAttributes(kept, FileAttributes.ReadOnly);
+        var nested = Directory.CreateDirectory(Path.Combine(scratch, "game", "node_modules")).FullName;
+        using var link = new FolderLink(Path.Combine(scratch, "link"), elsewhere.Path);
+        using var inner = new FolderLink(Path.Combine(nested, "package"), elsewhere.Path);
+        using var broken = new FolderLink(Path.Combine(scratch, "broken"), Path.Combine(elsewhere.Path, "gone"));
+        if (OperatingSystem.IsWindows()) File.SetAttributes(inner.Path, FileAttributes.ReadOnly);
+
+        try
+        {
+            await _chats.Manager.DeleteAsync(first);
+
+            Assert.That(Directory.Exists(_chats.Paths.SessionFolder(first)), Is.False);
+            Assert.That(File.ReadAllText(kept), Is.EqualTo("a"));
+            Assert.That(File.GetAttributes(kept).HasFlag(FileAttributes.ReadOnly), Is.True);
+        }
+        finally
+        {
+            File.SetAttributes(kept, FileAttributes.Normal);
+        }
+    }
+
+    [Test]
+    public async Task DeletingAChat_RemovesReadOnlyFilesAndFolders()
+    {
+        var (first, _) = await SaveTwoAsync();
+        var folder = Directory.CreateDirectory(Path.Combine(_chats.Paths.ScratchFolder(first), "sub"));
+        var file = Path.Combine(folder.FullName, "a.txt");
+        File.WriteAllText(file, "a");
+        File.SetAttributes(file, FileAttributes.ReadOnly | FileAttributes.Hidden);
+        folder.Attributes |= FileAttributes.ReadOnly;
+
+        await _chats.Manager.DeleteAsync(first);
+
+        Assert.That(Directory.Exists(_chats.Paths.SessionFolder(first)), Is.False);
+    }
+
+    [Test]
+    public async Task DeletingAChat_RemovesAGitRepository()
+    {
+        var (first, _) = await SaveTwoAsync();
+        var repository = Directory.CreateDirectory(Path.Combine(_chats.Paths.ScratchFolder(first), "repo")).FullName;
+        File.WriteAllText(Path.Combine(repository, "a.txt"), "a");
+        RunGit(repository, "init");
+        RunGit(repository, "add", "a.txt");
+        var objects = Directory.GetFiles(Path.Combine(repository, ".git", "objects"), "*", SearchOption.AllDirectories);
+        Assert.That(objects.Select(File.GetAttributes), Has.Some.Matches<FileAttributes>(
+            attributes => attributes.HasFlag(FileAttributes.ReadOnly)));
+
+        await _chats.Manager.DeleteAsync(first);
+
+        Assert.That(Directory.Exists(_chats.Paths.SessionFolder(first)), Is.False);
+    }
+
+    [Test]
     public async Task ScratchFiles_AreFoundWithoutOpeningTheChat()
     {
         _chats.Llm.EnqueueText("ok");
@@ -457,5 +519,26 @@ public class ChatManagerTests
         await first.SendAsync("first");
         await second.SendAsync("second");
         return (first.Id, second.Id);
+    }
+
+    private static void RunGit(string folder, params string[] arguments)
+    {
+        var start = new ProcessStartInfo("git", arguments)
+        {
+            WorkingDirectory = folder,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+        };
+        try
+        {
+            using var process = Process.Start(start)!;
+            var error = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            Assert.That(process.ExitCode, Is.Zero, error);
+        }
+        catch (Win32Exception)
+        {
+            Assert.Ignore("Git isn't installed.");
+        }
     }
 }
