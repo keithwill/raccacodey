@@ -1,0 +1,24 @@
+/* The same dark background as MudBlazor's dark theme, so the window isn't white while it loads. */
+html, body {
+    background: #32333d;
+    overscroll-behavior: none;
+}
+
+#blazor-error-ui {
+    display: none;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 2000;
+    padding: 0.75rem 1rem;
+    background: #b32121;
+    color: white;
+}
+
+#blazor-error-ui a {
+    margin-left: 1rem;
+    color: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}

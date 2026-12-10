@@ -1,0 +1,18 @@
+@inject IDialogService Dialogs
+
+<MudThemeProvider IsDarkMode="true" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+@* Only a placeholder, to show that the window, MudBlazor and links work. *@
+<div class="placeholder">
+    <MudText Typo="Typo.h4">Raccacodey</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ShowDialogAsync">Open a dialog</MudButton>
+    <MudLink Href="https://example.com/">Open a web page</MudLink>
+</div>
+
+@code {
+    private Task ShowDialogAsync() =>
+        Dialogs.ShowMessageBoxAsync("Raccacodey", "There is nothing here yet.");
+}

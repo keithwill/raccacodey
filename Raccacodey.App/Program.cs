@@ -1,9 +1,76 @@
+using System.Runtime.InteropServices;
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor.Services;
+using Photino.Blazor;
+using Photino.NET;
+
 namespace Raccacodey.App;
 
 internal static class Program
 {
-    // Only here so the executable builds. The window is the next step of the plan.
-    private static void Main()
+#if DEBUG
+    private const bool IsDebug = true;
+#else
+    private const bool IsDebug = false;
+#endif
+
+    [STAThread]
+    private static int Main(string[] args)
     {
+        PhotinoWindow? mainWindow = null;
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => ShowFatalError(mainWindow, e.ExceptionObject);
+
+        PhotinoApplication.SetWebView2RuntimeAutoInstallEnabled(true);
+
+        var builder = PhotinoBlazorApp.CreateBuilder(args);
+        builder.RootComponents.Add<AppRoot>("#app");
+        builder.Services.AddMudServices();
+
+        builder.ConfigureMainWindow(window => window
+            .SetTitle("Raccacodey")
+            .SetSize(1200, 800)
+            .SetMinSize(720, 480)
+            .SetDevToolsEnabled(IsDebug)
+            // Off in Release so F5 can't reload the app.
+            .SetBrowserAcceleratorKeysEnabled(IsDebug));
+
+        using var app = builder.Build();
+        mainWindow = app.MainWindow;
+        app.MainBlazorWindow.UrlLoading += OnUrlLoading;
+
+        return app.Run();
     }
+
+    // Links to a new window (target="_blank", window.open) don't come through here. PhotinoX always
+    // opens those outside the app, whatever their scheme.
+    private static void OnUrlLoading(object? sender, UrlLoadingEventArgs e)
+    {
+        // PhotinoX starts with OpenInWebView for addresses under the app's own origin.
+        var isStartPage = e.UrlLoadingStrategy == UrlLoadingStrategy.OpenInWebView && e.Url.AbsolutePath == "/";
+
+        e.UrlLoadingStrategy = e.Url.Scheme switch
+        {
+            "http" or "https" or "mailto" => UrlLoadingStrategy.OpenExternally,
+            _ when isStartPage => UrlLoadingStrategy.OpenInWebView,
+            _ => UrlLoadingStrategy.CancelLoad,
+        };
+    }
+
+    // A desktop app has no console to read, so a fatal exception is shown in a message box.
+    private static void ShowFatalError(PhotinoWindow? window, object exception)
+    {
+        const string title = "Raccacodey has to close";
+        var text = exception.ToString() ?? "Unknown error.";
+
+        if (window is { IsInitialized: true, IsClosed: false })
+            window.ShowMessage(title, text, icon: PhotinoDialogIcon.Error);
+        else if (OperatingSystem.IsWindows())
+            // PhotinoX needs an open window to show a message, and there is none if starting failed.
+            MessageBox(0, text, title, MessageBoxIconError);
+    }
+
+    private const uint MessageBoxIconError = 0x10;
+
+    [DllImport("user32.dll", EntryPoint = "MessageBoxW", CharSet = CharSet.Unicode)]
+    private static extern int MessageBox(nint owner, string text, string caption, uint type);
 }
