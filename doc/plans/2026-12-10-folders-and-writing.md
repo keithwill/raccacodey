@@ -230,7 +230,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Add the menu with adding, removing and opening, in a component of its own. Extend `FolderDialog.cs`, or add a service beside it, for opening a folder.
   - Done when, in the running app, folders can be added and removed before and after the first message, survive a restart, and open in File Explorer, including one with spaces and a comma in its name.
 
-- [ ] **4. Copies and changes**
+- [x] **4. Copies and changes** (6f58bab)
   - Add `AppPaths.BackupsFolder`, `IFileChanger`, `FileTarget` and `FileChange`, with the saved form. `LiveChat` provides the `IFileChanger` and puts the change on the card. Until step 6, a path that would need asking is an error.
   - Test: an exact copy of a binary file, a file that didn't exist, a copy that can't be made leaving the file alone, a write that fails, a read-only file, two changes of one file in a turn, no copy in the scratch folder, two chats changing one file at once, a chat loaded after the app ended between the copy and the write, and deleting a chat that has copies.
 
