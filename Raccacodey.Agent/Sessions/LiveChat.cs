@@ -32,6 +32,7 @@ public sealed class LiveChat
     private bool _isClosed;
     private CancellationTokenSource? _stop;
     private Task _run = Task.CompletedTask;
+    private WriteQuestion? _question;
     private int _contextTokens;
     private int? _maxContextTokens;
     private ServerSettings? _contextSizeServer;
@@ -106,6 +107,13 @@ public sealed class LiveChat
         get { lock (_gate) return _isRunning; }
     }
 
+    /// <summary>What a tool is asking the user, which it waits for. Null when there is no
+    /// question.</summary>
+    public WriteQuestion? Question
+    {
+        get { lock (_gate) return _question; }
+    }
+
     /// <summary>Whether <see cref="ContinueAsync"/> would do anything.</summary>
     public bool CanContinue
     {
@@ -149,7 +157,7 @@ public sealed class LiveChat
 
     internal ChatListItem ListItem
     {
-        get { lock (_gate) return new ChatListItem(Id, GetTitle(), _updated, _isRunning); }
+        get { lock (_gate) return new ChatListItem(Id, GetTitle(), _updated, _isRunning, _question is not null); }
     }
 
     /// <summary>Sends a message. Does nothing if it is blank, or while the chat is running. The task
@@ -170,7 +178,9 @@ public sealed class LiveChat
 
     /// <summary>Adds a folder the chat can write in. The first one added before the first message is
     /// the working folder. Does nothing if the chat already has the folder.</summary>
-    public void AddFolder(string path)
+    public void AddFolder(string path) => AddFolder(path, withNote: true);
+
+    private void AddFolder(string path, bool withNote)
     {
         var folder = NormalizeFolder(path);
         lock (_gate)
@@ -180,7 +190,7 @@ public sealed class LiveChat
 
             if (_folder is null && _turns.Count == 0) _folder = folder;
             else _addedFolders.Add(folder);
-            AddNote($"The user added the folder {ToolPaths.ToForwardSlashes(folder)}. You can write there too.");
+            if (withNote) AddNote(FileChanger.DescribeAddedFolder(folder));
         }
         OnFoldersChanged();
     }
@@ -289,6 +299,7 @@ public sealed class LiveChat
     private async Task RunAsync(
         ChatTurn turn, string? message, IReadOnlyList<string> addedFolders, CancellationToken cancellationToken)
     {
+        FileChanger? files = null;
         try
         {
             var workingFolder = Folder ?? ScratchFolder;
@@ -304,9 +315,10 @@ public sealed class LiveChat
             Directory.CreateDirectory(ScratchFolder);
             var server = _dependencies.GetServer()
                 ?? throw new InvalidOperationException("There is no server to send this to. Add one in the server settings.");
-            var files = new FileChanger(
+            files = new FileChanger(
                 ScratchFolder, _dependencies.Store.DataFolder, _dependencies.Store.GetBackupsFolder(Id),
-                GetFolders, change => RecordChange(turn, change), _dependencies.FileGate);
+                GetFolders, (path, token) => AskAsync(turn, path, token), change => RecordChange(turn, change),
+                _dependencies.FileGate);
             var loop = new AgentLoop(
                 _session, _dependencies.CreateClient(server), _dependencies.Tools, new ToolContext(workingFolder, files));
             _ = FindContextSizeAsync(server);
@@ -330,7 +342,12 @@ public sealed class LiveChat
         }
 
         UpdateContextTokens();
-        lock (_gate) _updated = DateTimeOffset.UtcNow;
+        lock (_gate)
+        {
+            _updated = DateTimeOffset.UtcNow;
+            // Left when the turn was stopped before the tool had a result to say it in.
+            if (files?.TakeNote() is { } note) AddNote(note);
+        }
         Save(includingChat: true);
 
         // Only now, because the next run changes the messages that were being saved.
@@ -342,6 +359,30 @@ public sealed class LiveChat
     private IReadOnlyList<string> GetFolders()
     {
         lock (_gate) return _folder is null ? [.. _addedFolders] : [_folder, .. _addedFolders];
+    }
+
+    /// <summary>Asks the user whether a tool can change a file, and adds the folder if that is the answer.
+    /// Only called by the tool, while the run waits for it.</summary>
+    private async Task<WriteAnswer> AskAsync(ChatTurn turn, string path, CancellationToken cancellationToken)
+    {
+        // Nothing is added to the turn while a tool runs.
+        var question = new WriteQuestion(((ToolCallItem)turn.LastItem!).ToolName, path);
+        turn.Activity = TurnActivity.WaitingForUser;
+        lock (_gate) _question = question;
+        RaiseListItemChanged();
+        try
+        {
+            var answer = await question.WaitAsync(cancellationToken).ConfigureAwait(false);
+            // Without a note, because the result of the tool says it.
+            if (answer.FolderToAdd is { } folder) AddFolder(folder, withNote: false);
+            return answer;
+        }
+        finally
+        {
+            turn.Activity = TurnActivity.RunningTools;
+            lock (_gate) _question = null;
+            RaiseListItemChanged();
+        }
     }
 
     /// <summary>Puts a change on the card of the tool that is running, or takes it off for null, and saves

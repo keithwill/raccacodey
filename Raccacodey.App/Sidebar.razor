@@ -17,7 +17,11 @@
             <div @key="item.Id" class="item @(isCurrent ? "current" : null)">
                 <button type="button" class="open" title="@item.Title" aria-current="@(isCurrent ? "true" : null)"
                         @onclick="() => OpenAsync(item)">@item.Title</button>
-                @if (item.IsRunning)
+                @if (item.IsWaiting)
+                {
+                    <span class="waiting" role="img" title="Waiting for you" aria-label="Waiting for you">?</span>
+                }
+                else if (item.IsRunning)
                 {
                     <span class="running" role="img" title="Running" aria-label="Running"></span>
                 }

@@ -129,6 +129,8 @@ public sealed class AgentLoop
                 yield return new ToolCallStartedEvent(call.CallId, call.ToolName, call.ArgumentsJson);
 
                 var result = await RunToolAsync(call, cancellationToken).ConfigureAwait(false);
+                if (_toolContext.Files.TakeNote() is { } note)
+                    result = result with { Content = $"{result.Content}\n{note}" };
                 _session.AppendToolResult(call.CallId, result.Content);
                 yield return new ToolCallResultEvent(call.CallId, call.ToolName, result.IsError, result.Content);
             }

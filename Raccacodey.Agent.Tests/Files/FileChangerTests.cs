@@ -15,6 +15,8 @@ public class FileChangerTests
     private List<string> _folders = null!;
     private List<FileChange?> _recorded = null!;
     private Action<FileChange?> _onRecord = null!;
+    private List<string> _asked = null!;
+    private Func<string, CancellationToken, Task<WriteAnswer>> _answer = null!;
     private SemaphoreSlim _gate = null!;
     private FileChanger _files = null!;
 
@@ -31,9 +33,16 @@ public class FileChangerTests
         _folders = [_work];
         _recorded = [];
         _onRecord = _ => { };
+        _asked = [];
+        _answer = (_, _) => Task.FromResult(new WriteAnswer(IsAllowed: false, FolderToAdd: null));
         _gate = new SemaphoreSlim(1, 1);
         _files = new FileChanger(
             _scratch, data, _backups, () => _folders,
+            (path, token) =>
+            {
+                _asked.Add(path);
+                return _answer(path, token);
+            },
             change =>
             {
                 _recorded.Add(change);
@@ -246,6 +255,83 @@ public class FileChangerTests
         Assert.That(await WriteAsync(outside, "new"), Is.Null);
         _folders.Clear();
         Assert.That(await WriteAsync(outside, "newer"), Does.Contain("isn't in one of this chat's folders"));
+        // Only about files that the user can allow.
+        Assert.That(_asked, Is.EqualTo(new[] { Real(outside), Real(outside) }));
+    }
+
+    [Test]
+    public async Task AllowedOnce_IsCopiedAndAskedAboutAgainTheNextTime()
+    {
+        var path = _temporary.WriteFile("outside.txt", "old");
+        _answer = (_, _) => Task.FromResult(new WriteAnswer(IsAllowed: true, FolderToAdd: null));
+
+        Assert.That(await WriteAsync(path, "new"), Is.Null);
+        Assert.That(ReadCopy(_recorded[^1]!), Is.EqualTo("old"u8.ToArray()));
+        Assert.That(_files.TakeNote(), Is.Null);
+
+        Assert.That(await WriteAsync(path, "newer"), Is.Null);
+        Assert.That(_asked, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public async Task AddedFolder_IsToldOnce()
+    {
+        var outside = Path.Combine(_temporary.Path, "outside");
+        _answer = (_, _) =>
+        {
+            _folders.Add(outside);
+            return Task.FromResult(new WriteAnswer(IsAllowed: true, outside));
+        };
+
+        Assert.That(await WriteAsync(Path.Combine(outside, "a.txt"), "new"), Is.Null);
+        Assert.That(await WriteAsync(Path.Combine(outside, "b.txt"), "new"), Is.Null);
+
+        Assert.That(_asked, Has.Count.EqualTo(1));
+        Assert.That(_files.TakeNote(), Is.EqualTo(
+            $"The user added the folder {outside.Replace(Path.DirectorySeparatorChar, '/')}. You can write there too."));
+        Assert.That(_files.TakeNote(), Is.Null);
+    }
+
+    [Test]
+    public async Task LinkThatChangesDuringTheQuestion_IsAskedAboutAgain()
+    {
+        var first = Directory.CreateDirectory(Path.Combine(_temporary.Path, "first")).FullName;
+        var second = Directory.CreateDirectory(Path.Combine(_temporary.Path, "second")).FullName;
+        var linkPath = Path.Combine(_work, "link");
+        var link = new FolderLink(linkPath, first);
+        _answer = (_, _) =>
+        {
+            if (_asked.Count > 1) return Task.FromResult(new WriteAnswer(IsAllowed: false, FolderToAdd: null));
+            link.Dispose();
+            link = new FolderLink(linkPath, second);
+            return Task.FromResult(new WriteAnswer(IsAllowed: true, FolderToAdd: null));
+        };
+
+        try
+        {
+            Assert.That(await WriteAsync(Path.Combine(linkPath, "a.txt"), "new"), Does.Contain("didn't allow it"));
+        }
+        finally
+        {
+            link.Dispose();
+        }
+
+        Assert.That(_asked, Is.EqualTo(new[] { Real(Path.Combine(first, "a.txt")), Real(Path.Combine(second, "a.txt")) }));
+        Assert.That(Directory.GetFiles(first).Concat(Directory.GetFiles(second)), Is.Empty);
+    }
+
+    [Test]
+    public async Task WaitingForTheUser_DoesNotHoldTheLock()
+    {
+        var answer = new TaskCompletionSource<WriteAnswer>();
+        _answer = (_, _) => answer.Task;
+        var waiting = WriteAsync(Path.Combine(_temporary.Path, "outside.txt"), "new");
+
+        Assert.That(await WriteAsync(Path.Combine(_work, "a.txt"), "new"), Is.Null);
+        Assert.That(waiting.IsCompleted, Is.False);
+
+        answer.SetResult(new WriteAnswer(IsAllowed: true, FolderToAdd: null));
+        Assert.That(await waiting, Is.Null);
     }
 
     [Test]

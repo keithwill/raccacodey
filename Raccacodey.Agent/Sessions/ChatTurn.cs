@@ -135,6 +135,9 @@ public enum TurnActivity
 
     /// <summary>The model is writing tool calls, or they are running.</summary>
     RunningTools,
+
+    /// <summary>A tool can't go on until the user answers <see cref="LiveChat.Question"/>.</summary>
+    WaitingForUser,
 }
 
 /// <summary>Part of a turn, in the order it happened.</summary>

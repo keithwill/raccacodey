@@ -3,7 +3,8 @@ using Raccacodey.Agent.Files;
 
 namespace Raccacodey.Agent.Tests.Tools;
 
-/// <summary>For tools that change files. They can do so in the working folder, but not outside it.</summary>
+/// <summary>For tools that change files. They can do so in the working folder, and the user never allows
+/// anything outside it.</summary>
 public abstract class WriteToolTests : ToolTests
 {
     private SemaphoreSlim _gate = null!;
@@ -14,6 +15,9 @@ public abstract class WriteToolTests : ToolTests
     /// <summary>Every change that was recorded, before and after the file was touched.</summary>
     private protected List<FileChange?> Recorded { get; private set; } = null!;
 
+    /// <summary>The files the user was asked about.</summary>
+    private protected List<string> Asked { get; private set; } = null!;
+
     /// <summary>Called right before a file is touched, and again afterwards.</summary>
     private protected Action<FileChange?> OnRecord { get; set; } = null!;
 
@@ -21,11 +25,17 @@ public abstract class WriteToolTests : ToolTests
     public void CreateFileChanger()
     {
         Recorded = [];
+        Asked = [];
         OnRecord = _ => { };
         _gate = new SemaphoreSlim(1, 1);
         var data = Path.Combine(OuterFolder, "data");
         _files = new FileChanger(
             Path.Combine(data, "scratch"), data, Path.Combine(data, "backups"), () => [WorkingFolder],
+            (path, _) =>
+            {
+                Asked.Add(path);
+                return Task.FromResult(new WriteAnswer(IsAllowed: false, FolderToAdd: null));
+            },
             change =>
             {
                 Recorded.Add(change);

@@ -36,7 +36,7 @@ public sealed class ChatManager
         _dependencies = dependencies;
         _items = dependencies.Store.ReadSessions().ToDictionary(
             session => session.Id,
-            session => new ChatListItem(session.Id, session.Title, session.Updated, IsRunning: false));
+            session => new ChatListItem(session.Id, session.Title, session.Updated, IsRunning: false, IsWaiting: false));
     }
 
     /// <summary>How long <see cref="StopAllAsync"/> waits.</summary>

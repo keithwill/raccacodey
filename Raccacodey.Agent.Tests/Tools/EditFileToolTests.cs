@@ -114,7 +114,7 @@ public class EditFileToolTests : WriteToolTests
     [Test]
     public async Task WhatCanBeCheckedIsCheckedBeforeThePath()
     {
-        // Later, a path outside the chat's folders asks the user, who shouldn't be asked for nothing.
+        // A path outside the chat's folders asks the user, who shouldn't be asked for nothing.
         WriteFile("../outside.txt", "hello");
 
         async Task<string> Edit(string path, string oldString) =>
@@ -122,7 +122,9 @@ public class EditFileToolTests : WriteToolTests
 
         Assert.That(await Edit("../missing.txt", "hello"), Does.StartWith("File not found"));
         Assert.That(await Edit("../outside.txt", "bye"), Does.Contain("was not found"));
+        Assert.That(Asked, Is.Empty);
         Assert.That(await Edit("../outside.txt", "hello"), Does.Contain("isn't in one of this chat's folders"));
+        Assert.That(Asked, Has.Count.EqualTo(1));
         Assert.That(File.ReadAllText(Path.Combine(OuterFolder, "outside.txt")), Is.EqualTo("hello"));
     }
 

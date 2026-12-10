@@ -1,0 +1,50 @@
+.question {
+    flex: none;
+    width: calc(100% - 2rem);
+    max-width: 54rem;
+    margin: 0.5rem auto 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--mud-palette-warning);
+    border-radius: 4px;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+.path {
+    margin: 0.25rem 0 0.5rem;
+    font-family: monospace;
+}
+
+fieldset {
+    min-width: 0;
+    /* A long list scrolls, so that the buttons stay in a small window. */
+    max-height: 30vh;
+    overflow-y: auto;
+    border: 0;
+}
+
+legend {
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+label {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.125rem 0;
+    cursor: pointer;
+}
+
+input {
+    flex: none;
+    accent-color: var(--mud-palette-primary);
+}
+
+.answers {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}

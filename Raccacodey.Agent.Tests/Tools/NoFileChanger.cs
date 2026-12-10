@@ -7,4 +7,6 @@ internal sealed class NoFileChanger : IFileChanger
 {
     public Task<FileTargetResult> OpenAsync(string path, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("This tool shouldn't change files.");
+
+    public string? TakeNote() => null;
 }

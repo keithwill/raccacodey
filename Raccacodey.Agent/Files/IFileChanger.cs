@@ -6,11 +6,16 @@ namespace Raccacodey.Agent.Files;
 /// before it is changed.</summary>
 public interface IFileChanger
 {
-    /// <summary>Gets a file ready to be changed, whether or not it exists. Waits while any other chat is
-    /// changing one, so dispose the target soon, and before opening another.</summary>
+    /// <summary>Gets a file ready to be changed, whether or not it exists. Asks the user if it is outside
+    /// the chat's folders, so check first what can be checked. Then waits while any other chat is changing
+    /// one, so dispose the target soon, and before opening another.</summary>
     /// <param name="path">An absolute path.</param>
     /// <param name="cancellationToken">Also stops making the copy, but not the change itself.</param>
     Task<FileTargetResult> OpenAsync(string path, CancellationToken cancellationToken);
+
+    /// <summary>What the model has to be told with the result of the tool call, whatever that is: that the
+    /// user has added a folder. Null if there is nothing, and once it has been taken.</summary>
+    string? TakeNote();
 }
 
 /// <summary>What <see cref="IFileChanger.OpenAsync"/> found.</summary>
