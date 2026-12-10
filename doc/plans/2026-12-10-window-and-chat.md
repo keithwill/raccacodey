@@ -255,7 +255,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - `Yamca.Web.Tests` has no `MarkdownRenderer` tests. Put the renderer in `Raccacodey.Agent`, with the `Markdig` reference, so image and link handling can be tested.
   - Done when every scripted reply of the fake server shows correctly, the window stays responsive during a long one, and scrolling up during a reply isn't undone.
 
-- [ ] **11. Sidebar and folder**
+- [x] **11. Sidebar and folder** (162cc9a)
   - Add the chat list, New chat, Rename, Delete and the folder button.
   - Done when a chat reopened after a restart shows the same content and can be continued, a chat left running finishes while another is on screen, and a chosen folder is where `list_directory` with `.` looks.
 
