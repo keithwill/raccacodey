@@ -222,7 +222,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Move the junction helper of `FolderLinkTests` to a class that other tests can use.
   - Copy the `Workspace.Resolve` tests that apply. Add tests for a link inside a link's target, a link whose target is gone, links in a circle, a folder that is itself a link, a drive as a folder, a sibling with the same start (`work` and `work2`), case, `NUL`, `\\?\`, a name with `:`, the data folder inside a chat's folder, and another chat's scratch folder.
 
-- [ ] **2. Several folders in the engine**
+- [x] **2. Several folders in the engine** (d2ecab2)
   - Replace `SetFolder` with `AddFolder`, `RemoveFolder`, `AddedFolders` and `ScratchFolder`. Add the notes, the new properties of `session.json` and the new lines of `SystemPrompt`. Change `ChatView` only as far as needed to build.
   - Test: which folder is the working folder before and after the first message, a chat that started without one, a session file from step 1, notes being sent once and surviving a restart, and the title and the shown message not having them.
 
