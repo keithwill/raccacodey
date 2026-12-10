@@ -267,12 +267,12 @@ Each step is one commit. All tests pass at the end of every step, and the build 
 
 After step 10, with the Windows publish and a real server:
 
-- [ ] Choose a project folder and ask for a small change. Read the diff in the card, and build the project.
-- [ ] Undo that change. `git status` in the project should show nothing from it.
-- [ ] After Undo, ask for another change of the same file. The model should read the file again, not assume its old change is there.
-- [ ] Ask it to write in a second project. Check that the suggested folder is the one you would choose, then remove it from the menu and ask again.
-- [ ] Start a chat without a folder, ask for a small HTML game, and open it from the scratch folder.
-- [ ] Judge whether your usual model uses `edit_file` well, or often gets "not found".
+- [x] Choose a project folder and ask for a small change. Read the diff in the card, and build the project.
+- [x] Undo that change. `git status` in the project should show nothing from it.
+- [x] After Undo, ask for another change of the same file. The model should read the file again, not assume its old change is there.
+- [x] Ask it to write in a second project. Check that the suggested folder is the one you would choose, then remove it from the menu and ask again.
+- [x] Start a chat without a folder, ask for a small HTML game, and open it from the scratch folder.
+- [x] Judge whether your usual model uses `edit_file` well, or often gets "not found".
 
 ## Open risks
 
