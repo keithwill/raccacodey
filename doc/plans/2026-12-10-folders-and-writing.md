@@ -217,7 +217,7 @@ As the design says, files in the scratch folder aren't copied. A chat without a 
 
 Each step is one commit. All tests pass at the end of every step, and the build gives no warnings.
 
-- [ ] **1. The write check**
+- [x] **1. The write check** (bd0f8da)
   - Add `RealPath` and `WriteRules` in a new folder `Raccacodey.Agent/Files`.
   - Move the junction helper of `FolderLinkTests` to a class that other tests can use.
   - Copy the `Workspace.Resolve` tests that apply. Add tests for a link inside a link's target, a link whose target is gone, links in a circle, a folder that is itself a link, a drive as a folder, a sibling with the same start (`work` and `work2`), case, `NUL`, `\\?\`, a name with `:`, the data folder inside a chat's folder, and another chat's scratch folder.
