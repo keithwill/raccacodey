@@ -28,6 +28,19 @@ public sealed class AppPaths
     /// <summary>WebView2's own data. Only used on Windows.</summary>
     public string WebViewFolder => Path.Combine(Root, "webview");
 
+    /// <summary>Holds a folder for each saved chat, named by its id.</summary>
+    public string SessionsFolder => Path.Combine(Root, "sessions");
+
+    public string SessionFolder(Guid id) => Path.Combine(SessionsFolder, id.ToString());
+
+    /// <summary>What the list of chats needs, so that it can be filled without reading whole chats.</summary>
+    public string SessionFile(Guid id) => Path.Combine(SessionFolder(id), "session.json");
+
+    public string ChatFile(Guid id) => Path.Combine(SessionFolder(id), "chat.json");
+
+    /// <summary>The working folder of a chat for which the user hasn't chosen one.</summary>
+    public string ScratchFolder(Guid id) => Path.Combine(SessionFolder(id), "scratch");
+
     /// <summary>
     /// Uses the folder named by <see cref="DataFolderVariable"/>, or the user's local app data
     /// folder when it is missing or blank.

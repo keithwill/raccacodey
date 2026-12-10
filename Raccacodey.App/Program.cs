@@ -3,7 +3,10 @@ using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using Photino.Blazor;
 using Photino.NET;
+using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
+using Raccacodey.Agent.Tools;
 
 namespace Raccacodey.App;
 
@@ -34,6 +37,20 @@ internal static class Program
             builder.RootComponents.Add<AppRoot>("#app");
             builder.Services.AddSingleton(paths);
             builder.Services.AddSingleton<SettingsStore>();
+            builder.Services.AddHttpClient();
+            builder.Services.AddSingleton<ServerClientFactory>();
+            builder.Services.AddSingleton<ServerProbe>();
+            builder.Services.AddSingleton<ITool, ReadFileTool>();
+            builder.Services.AddSingleton<ITool, ListDirectoryTool>();
+            builder.Services.AddSingleton<ITool, FindFilesTool>();
+            builder.Services.AddSingleton<ITool, GrepTool>();
+            builder.Services.AddSingleton<ToolSet>();
+            builder.Services.AddSingleton<ChatStore>();
+            builder.Services.AddSingleton<ChatManager>();
+
+            // The window has closed by now. Waiting on this thread is safe, because chats don't need it.
+            builder.ConfigureBeforeDispose(app =>
+                app.Services.GetRequiredService<ChatManager>().StopAllAsync().GetAwaiter().GetResult());
         }
         else
         {

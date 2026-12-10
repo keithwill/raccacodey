@@ -1,0 +1,106 @@
+using System.Text.Json.Serialization;
+using Raccacodey.Agent.Chat;
+using Raccacodey.Agent.Llm;
+
+namespace Raccacodey.Agent.Sessions;
+
+/// <summary>What <c>session.json</c> holds.</summary>
+/// <param name="Title">What the chat is called in the list: <paramref name="CustomTitle"/> if there
+/// is one, otherwise made from the first message.</param>
+/// <param name="Updated">When the last turn started or ended.</param>
+/// <param name="CustomTitle">The name the user gave the chat.</param>
+/// <param name="Folder">The folder the user chose. Null means the scratch folder.</param>
+internal sealed record SavedSession(
+    int SchemaVersion,
+    Guid Id,
+    string Title,
+    DateTimeOffset Created,
+    DateTimeOffset Updated,
+    string? CustomTitle = null,
+    string? Folder = null);
+
+/// <summary>What <c>chat.json</c> holds. Both lists are needed, because neither can be made from the
+/// other: the messages have no reasoning or errors, and the turns don't have the text exactly as the
+/// model got it.</summary>
+internal sealed record SavedChat(
+    int SchemaVersion,
+    IReadOnlyList<ChatMessage> Messages,
+    IReadOnlyList<SavedTurn> Turns);
+
+internal sealed record SavedTurn(
+    string UserMessage,
+    TurnStatus Status,
+    IReadOnlyList<SavedTurnItem> Items,
+    string? Error = null)
+{
+    /// <summary>The error of a turn that was still running when it was last saved.</summary>
+    public const string InterruptedError = "Interrupted: the app closed before this finished.";
+
+    public static SavedTurn From(ChatTurn turn) =>
+        new(turn.UserMessage, turn.Status, [.. turn.Items.Select(SavedTurnItem.From)], turn.Error);
+
+    public ChatTurn ToTurn()
+    {
+        var turn = new ChatTurn(UserMessage);
+        foreach (var item in Items) turn.AddItem(item.ToItem());
+        turn.CompleteText();
+
+        switch (Status)
+        {
+            case TurnStatus.Completed:
+                turn.Complete(TurnCompletionReason.AssistantReply);
+                break;
+            case TurnStatus.RoundTripLimitReached:
+                turn.Complete(TurnCompletionReason.RoundTripLimitReached);
+                break;
+            case TurnStatus.Stopped:
+                turn.Stop();
+                break;
+            case TurnStatus.Failed:
+                turn.Fail(Error ?? "Unknown error.");
+                break;
+            default:
+                turn.Fail(InterruptedError);
+                break;
+        }
+        return turn;
+    }
+}
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(SavedText), "text")]
+[JsonDerivedType(typeof(SavedReasoning), "reasoning")]
+[JsonDerivedType(typeof(SavedToolCall), "tool")]
+internal abstract record SavedTurnItem
+{
+    public static SavedTurnItem From(ChatTurnItem item) => item switch
+    {
+        AssistantTextItem text => new SavedText(text.Text),
+        ReasoningItem reasoning => new SavedReasoning(reasoning.Text),
+        ToolCallItem call => new SavedToolCall(call.CallId, call.ToolName, call.ArgumentsJson, call.State, call.Result),
+        _ => throw new ArgumentException($"There is no saved form of {item.GetType().Name}.", nameof(item)),
+    };
+
+    public abstract ChatTurnItem ToItem();
+}
+
+internal sealed record SavedText(string Text) : SavedTurnItem
+{
+    public override ChatTurnItem ToItem() => new AssistantTextItem(Text);
+}
+
+internal sealed record SavedReasoning(string Text) : SavedTurnItem
+{
+    public override ChatTurnItem ToItem() => new ReasoningItem(Text);
+}
+
+internal sealed record SavedToolCall(
+    string CallId, string ToolName, string ArgumentsJson, ToolCallState State, string? Result = null) : SavedTurnItem
+{
+    public override ChatTurnItem ToItem()
+    {
+        var call = new ToolCallItem(CallId, ToolName, ArgumentsJson);
+        if (State != ToolCallState.Pending) call.Finish(State == ToolCallState.Failed, Result);
+        return call;
+    }
+}

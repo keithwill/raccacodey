@@ -1,0 +1,172 @@
+using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Storage;
+using Raccacodey.Agent.Tools;
+
+namespace Raccacodey.Agent.Sessions;
+
+/// <summary>
+/// The list of chats, and the chats that are open. A chat stays open, and keeps running, until it is
+/// deleted or the app closes. Can be used from any thread. Only create it while holding the
+/// <see cref="DataFolderLock"/>.
+/// </summary>
+public sealed class ChatManager
+{
+    private readonly ChatDependencies _dependencies;
+
+    // Guards the fields below it. Never held while raising an event or using the disk. A chat's own
+    // lock can be taken inside it, but not the other way around.
+    private readonly Lock _gate = new();
+    private readonly Dictionary<Guid, ChatListItem> _items;
+    private readonly Dictionary<Guid, Task<LiveChat?>> _open = [];
+    private readonly Dictionary<Guid, Task> _deletions = [];
+
+    public ChatManager(
+        ChatStore store, SettingsStore settings, ServerClientFactory clients, ServerProbe probe, ToolSet tools)
+        : this(new ChatDependencies(
+            store,
+            tools,
+            () => settings.Current.Server,
+            clients.CreateCompletionClient,
+            server => probe.GetContextSizeAsync(server)))
+    {
+    }
+
+    internal ChatManager(ChatDependencies dependencies)
+    {
+        _dependencies = dependencies;
+        _items = dependencies.Store.ReadSessions().ToDictionary(
+            session => session.Id,
+            session => new ChatListItem(session.Id, session.Title, session.Updated, IsRunning: false));
+    }
+
+    /// <summary>How long <see cref="StopAllAsync"/> waits.</summary>
+    internal TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>A snapshot of the list, newest first. A new chat is added with its first
+    /// message.</summary>
+    public IReadOnlyList<ChatListItem> Chats
+    {
+        get { lock (_gate) return [.. _items.Values.OrderByDescending(item => item.Updated).ThenBy(item => item.Id)]; }
+    }
+
+    /// <summary>Raised on any thread after <see cref="Chats"/> has changed. Unlike
+    /// <see cref="LiveChat.Changed"/> it isn't raised for every token. Handlers must return quickly
+    /// and not throw.</summary>
+    public event Action? Changed;
+
+    /// <summary>Starts a new chat. Nothing is saved until its first message.</summary>
+    public LiveChat Create()
+    {
+        var chat = new LiveChat(_dependencies);
+        chat.ListItemChanged += OnListItemChanged;
+        lock (_gate) _open[chat.Id] = Task.FromResult<LiveChat?>(chat);
+        return chat;
+    }
+
+    /// <summary>Opens a chat from the list, reading it the first time. Returns null if it has been
+    /// deleted, or if it can't be read. In that case it also leaves the list, but its files stay where
+    /// they are.</summary>
+    public Task<LiveChat?> OpenAsync(Guid id)
+    {
+        lock (_gate)
+        {
+            if (_open.TryGetValue(id, out var opened)) return opened;
+            if (!_items.ContainsKey(id)) return Task.FromResult<LiveChat?>(null);
+            return _open[id] = Task.Run(() => Load(id));
+        }
+    }
+
+    /// <summary>Takes a chat off the list at once, stops it, and then removes its folder. If the folder
+    /// can't be removed, the chat returns to the list and the task fails.</summary>
+    public Task DeleteAsync(Guid id)
+    {
+        Task deletion;
+        lock (_gate)
+        {
+            if (_deletions.TryGetValue(id, out var started)) return started;
+
+            _items.Remove(id, out var item);
+            _open.Remove(id, out var opened);
+            _deletions[id] = deletion = Task.Run(() => DeleteAsync(id, item, opened));
+        }
+        Changed?.Invoke();
+        return deletion;
+    }
+
+    /// <summary>Stops every chat and waits for their last saves, and for chats that are being deleted,
+    /// but for no more than 5 seconds. For when the app closes.</summary>
+    public async Task StopAllAsync()
+    {
+        Task[] ending;
+        lock (_gate)
+        {
+            ending =
+            [
+                .. _open.Values
+                    .Where(opened => opened.IsCompletedSuccessfully)
+                    .Select(opened => opened.Result)
+                    .OfType<LiveChat>()
+                    .Select(chat => chat.StopAsync()),
+                .. _deletions.Values,
+            ];
+        }
+        await Task.WhenAny(Task.WhenAll(ending), Task.Delay(StopTimeout)).ConfigureAwait(false);
+    }
+
+    private LiveChat? Load(Guid id)
+    {
+        try
+        {
+            var store = _dependencies.Store;
+            var chat = new LiveChat(_dependencies, store.ReadSession(id), store.ReadChat(id));
+            chat.ListItemChanged += OnListItemChanged;
+            return chat;
+        }
+        catch (Exception)
+        {
+            // Whatever is wrong with the files, the chat can't be shown.
+            lock (_gate)
+            {
+                _open.Remove(id);
+                _items.Remove(id);
+            }
+            Changed?.Invoke();
+            return null;
+        }
+    }
+
+    private async Task DeleteAsync(Guid id, ChatListItem? item, Task<LiveChat?>? opened)
+    {
+        var chat = opened is null ? null : await opened.ConfigureAwait(false);
+        try
+        {
+            if (chat is not null) await chat.CloseAsync().ConfigureAwait(false);
+            _dependencies.Store.Delete(id);
+            lock (_gate) _deletions.Remove(id);
+        }
+        catch (Exception)
+        {
+            chat?.Reopen();
+            lock (_gate)
+            {
+                _deletions.Remove(id);
+                if (chat is not null) _open[id] = opened!;
+                if (chat is { HasStarted: true }) _items[id] = chat.ListItem;
+                else if (item is not null) _items[id] = item;
+            }
+            Changed?.Invoke();
+            throw;
+        }
+    }
+
+    private void OnListItemChanged(LiveChat chat)
+    {
+        lock (_gate)
+        {
+            // Not for a chat that has been deleted in the meantime.
+            if (!chat.HasStarted || !_open.ContainsKey(chat.Id)) return;
+            _items[chat.Id] = chat.ListItem;
+        }
+        Changed?.Invoke();
+    }
+}

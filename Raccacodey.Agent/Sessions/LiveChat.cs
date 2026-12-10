@@ -1,0 +1,381 @@
+using Raccacodey.Agent.Chat;
+using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Tools;
+
+namespace Raccacodey.Agent.Sessions;
+
+/// <summary>
+/// One open chat. It runs its turns on the thread pool and saves itself as it goes. Everything here
+/// can be used from any thread, and nothing waits for a turn.
+/// </summary>
+public sealed class LiveChat
+{
+    private const int MaxTitleLength = 60;
+
+    private readonly ChatDependencies _dependencies;
+    private readonly DateTimeOffset _created;
+
+    // Held only for a moment, and never while raising an event or using the disk. Guards every field
+    // below it, apart from those of the run.
+    private readonly Lock _gate = new();
+    private readonly List<ChatTurn> _turns = [];
+    private string? _customTitle;
+    private string? _folder;
+    private DateTimeOffset _updated;
+    private bool _isRunning;
+    private bool _isClosed;
+    private CancellationTokenSource? _stop;
+    private Task _run = Task.CompletedTask;
+    private int _contextTokens;
+    private int? _maxContextTokens;
+    private ServerSettings? _contextSizeServer;
+    private string? _saveError;
+
+    // Held while saving, because writes to the same file must not overlap. Taken before _gate.
+    private readonly Lock _saveGate = new();
+    private bool _isChatFileOld;
+
+    // Only used by the run, of which there is one at a time.
+    private ChatSession? _session;
+    private int _reportedTokens;
+
+    /// <summary>A new chat, which isn't on disk until its first message.</summary>
+    internal LiveChat(ChatDependencies dependencies)
+    {
+        _dependencies = dependencies;
+        Id = Guid.NewGuid();
+        _created = _updated = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>A saved chat. Throws if the messages can't be used.</summary>
+    internal LiveChat(ChatDependencies dependencies, SavedSession session, SavedChat chat)
+    {
+        _dependencies = dependencies;
+        Id = session.Id;
+        _created = session.Created;
+        _updated = session.Updated;
+        _customTitle = session.CustomTitle;
+        _folder = session.Folder;
+        _turns.AddRange(chat.Turns.Select(turn => turn.ToTurn()));
+        _session = ChatSession.Restore(chat.Messages);
+        _contextTokens = _session.EstimatedInputTokens;
+    }
+
+    public Guid Id { get; }
+
+    /// <summary>The name the user gave the chat, or else the first line of its first message, or else
+    /// "New chat".</summary>
+    public string Title
+    {
+        get { lock (_gate) return GetTitle(); }
+    }
+
+    /// <summary>The folder the user chose. Null means the chat works in its own scratch folder.</summary>
+    public string? Folder
+    {
+        get { lock (_gate) return _folder; }
+    }
+
+    /// <summary>Whether a message has been sent. From then on the folder can't change.</summary>
+    public bool HasStarted
+    {
+        get { lock (_gate) return _turns.Count > 0; }
+    }
+
+    public bool IsRunning
+    {
+        get { lock (_gate) return _isRunning; }
+    }
+
+    /// <summary>Whether <see cref="ContinueAsync"/> would do anything.</summary>
+    public bool CanContinue
+    {
+        get { lock (_gate) return GetTurnToContinue() is not null; }
+    }
+
+    /// <summary>A snapshot of the list. The last turn changes while it runs.</summary>
+    public IReadOnlyList<ChatTurn> Turns
+    {
+        get { lock (_gate) return [.. _turns]; }
+    }
+
+    /// <summary>How much of the model's context the chat takes up: what the server last reported, or
+    /// an estimate when that is higher. 0 before the first message.</summary>
+    public int ContextTokens
+    {
+        get { lock (_gate) return _contextTokens; }
+    }
+
+    /// <summary>The size of the model's context. Null when the server doesn't say, and until the first
+    /// message is sent after the chat was opened.</summary>
+    public int? MaxContextTokens
+    {
+        get { lock (_gate) return _maxContextTokens; }
+    }
+
+    /// <summary>Why the chat couldn't be saved the last time. Null when it is saved.</summary>
+    public string? SaveError
+    {
+        get { lock (_gate) return _saveError; }
+    }
+
+    /// <summary>Raised on any thread after anything here has changed, which is once for every token
+    /// while a reply arrives. Handlers must return quickly and not throw, because the turn waits for
+    /// them.</summary>
+    public event Action? Changed;
+
+    /// <summary>Raised like <see cref="Changed"/>, but only when <see cref="ListItem"/> may have
+    /// changed.</summary>
+    internal event Action<LiveChat>? ListItemChanged;
+
+    internal ChatListItem ListItem
+    {
+        get { lock (_gate) return new ChatListItem(Id, GetTitle(), _updated, _isRunning); }
+    }
+
+    /// <summary>Sends a message. Does nothing if it is blank, or while the chat is running. The task
+    /// ends with the turn and never fails: <see cref="ChatTurn.Status"/> says how it went.</summary>
+    public Task SendAsync(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return string.IsNullOrWhiteSpace(text) ? Task.CompletedTask : Start(text);
+    }
+
+    /// <summary>Carries on with the last turn without a new message, after the round trip limit or an
+    /// error. Does nothing unless <see cref="CanContinue"/>. The task is like that of
+    /// <see cref="SendAsync"/>.</summary>
+    public Task ContinueAsync() => Start(message: null);
+
+    /// <summary>Asks the running turn to stop, and returns at once.</summary>
+    public void Stop() => StopAsync();
+
+    /// <summary>Chooses the working folder, or the chat's own scratch folder for null.</summary>
+    /// <exception cref="InvalidOperationException">The chat has started.</exception>
+    public void SetFolder(string? path)
+    {
+        var folder = string.IsNullOrWhiteSpace(path)
+            ? null
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        lock (_gate)
+        {
+            if (_turns.Count > 0)
+                throw new InvalidOperationException("The folder can't change after the first message.");
+            _folder = folder;
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Gives the chat a name, or takes it away for null or blank text.</summary>
+    public void Rename(string? title)
+    {
+        lock (_gate) _customTitle = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+        if (HasStarted) Save(includingChat: false);
+        RaiseListItemChanged();
+    }
+
+    /// <summary>Like <see cref="Stop"/>. The task ends once the turn has been saved for the last
+    /// time.</summary>
+    internal Task StopAsync()
+    {
+        lock (_gate)
+        {
+            // Not Cancel, which would run what is waiting for the token on this thread.
+            if (_isRunning) _ = _stop!.CancelAsync();
+            return _run;
+        }
+    }
+
+    /// <summary>Stops the chat for good. Once the task has ended, the chat doesn't touch its files
+    /// again.</summary>
+    internal Task CloseAsync()
+    {
+        // With the save gate, so that no save is still writing.
+        lock (_saveGate)
+        {
+            lock (_gate) _isClosed = true;
+        }
+        return StopAsync();
+    }
+
+    /// <summary>Undoes <see cref="CloseAsync"/>.</summary>
+    internal void Reopen()
+    {
+        lock (_gate) _isClosed = false;
+    }
+
+    private Task Start(string? message)
+    {
+        Task run;
+        lock (_gate)
+        {
+            if (_isRunning || _isClosed) return Task.CompletedTask;
+
+            ChatTurn turn;
+            if (message is not null)
+            {
+                turn = new ChatTurn(message);
+                _turns.Add(turn);
+            }
+            else
+            {
+                if (GetTurnToContinue() is not { } last) return Task.CompletedTask;
+                turn = last;
+                turn.Resume();
+            }
+
+            _isRunning = true;
+            _updated = DateTimeOffset.UtcNow;
+            _stop = new CancellationTokenSource();
+            var token = _stop.Token;
+            // A search may never yield, which would freeze the window on the UI's thread.
+            run = _run = Task.Run(() => RunAsync(turn, message, token), CancellationToken.None);
+        }
+        RaiseListItemChanged();
+        return run;
+    }
+
+    private async Task RunAsync(ChatTurn turn, string? message, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var workingFolder = Folder ?? _dependencies.Store.GetScratchFolder(Id);
+            _session ??= new ChatSession(SystemPrompt.Build(workingFolder));
+
+            // Added here and not by the loop, so that the message is in the history, and can be
+            // continued, also when the rest of this can't get as far as having a loop.
+            if (message is not null) _session.AppendUser(message);
+            UpdateContextTokens();
+            Save(includingChat: true);
+            Changed?.Invoke();
+
+            if (Folder is null) Directory.CreateDirectory(workingFolder);
+            var server = _dependencies.GetServer()
+                ?? throw new InvalidOperationException("There is no server to send this to. Add one in the server settings.");
+            var loop = new AgentLoop(
+                _session, _dependencies.CreateClient(server), _dependencies.Tools, new ToolContext(workingFolder));
+            _ = FindContextSizeAsync(server);
+
+            await foreach (var ev in loop.ContinueTurnAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (ev is UsageUpdateEvent usage) _reportedTokens = usage.PromptTokens;
+                ChatTurnApplier.Apply(turn, ev);
+                UpdateContextTokens();
+                if (ev is ToolCallResultEvent) Save(includingChat: true);
+                Changed?.Invoke();
+            }
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            turn.Stop();
+        }
+        catch (Exception ex)
+        {
+            turn.Fail(Describe(ex));
+        }
+
+        UpdateContextTokens();
+        lock (_gate) _updated = DateTimeOffset.UtcNow;
+        Save(includingChat: true);
+
+        // Only now, because the next run changes the messages that were being saved.
+        lock (_gate) _isRunning = false;
+        RaiseListItemChanged();
+    }
+
+    /// <summary>Asks the server for its context size, unless it has already said.</summary>
+    private async Task FindContextSizeAsync(ServerSettings server)
+    {
+        lock (_gate)
+        {
+            if (server != _contextSizeServer) _maxContextTokens = null;
+            _contextSizeServer = server;
+            if (_maxContextTokens is not null) return;
+        }
+
+        var size = await _dependencies.GetContextSize(server).ConfigureAwait(false);
+        lock (_gate)
+        {
+            // The settings can have changed in the meantime.
+            if (size is null || server != _contextSizeServer) return;
+            _maxContextTokens = size;
+        }
+        Changed?.Invoke();
+    }
+
+    private void UpdateContextTokens()
+    {
+        var estimated = _session?.EstimatedInputTokens ?? 0;
+        lock (_gate) _contextTokens = Math.Max(estimated, _reportedTokens);
+    }
+
+    /// <summary>Saves the chat, or only its <c>session.json</c>. Only the run can save the whole chat,
+    /// because it changes the messages. A failure is kept in <see cref="SaveError"/>.</summary>
+    private void Save(bool includingChat)
+    {
+        lock (_saveGate)
+        {
+            SavedSession session;
+            lock (_gate)
+            {
+                if (_isClosed) return;
+                session = new SavedSession(
+                    ChatStore.SchemaVersion, Id, GetTitle(), _created, _updated, _customTitle, _folder);
+            }
+
+            string? error = null;
+            try
+            {
+                // In this order, so that a chat in the list always has its messages.
+                if (includingChat)
+                {
+                    _isChatFileOld = true;
+                    _dependencies.Store.WriteChat(Id, new SavedChat(
+                        ChatStore.SchemaVersion, _session!.Messages, [.. Turns.Select(SavedTurn.From)]));
+                    _isChatFileOld = false;
+                }
+                _dependencies.Store.WriteSession(session);
+            }
+            catch (Exception ex)
+            {
+                // Whatever it is, the chat goes on, and the next save may work.
+                error = $"This chat couldn't be saved: {ex.Message}";
+            }
+
+            lock (_gate)
+            {
+                if (error is not null || !_isChatFileOld) _saveError = error;
+            }
+        }
+    }
+
+    private void RaiseListItemChanged()
+    {
+        ListItemChanged?.Invoke(this);
+        Changed?.Invoke();
+    }
+
+    // Needs _gate.
+    private ChatTurn? GetTurnToContinue() =>
+        !_isRunning && _turns.LastOrDefault() is { CanContinue: true } turn ? turn : null;
+
+    // Needs _gate.
+    private string GetTitle()
+    {
+        if (_customTitle is not null) return _customTitle;
+        if (_turns.Count == 0) return "New chat";
+
+        var line = _turns[0].UserMessage.Trim().Split('\n', '\r')[0].TrimEnd();
+        if (line.Length <= MaxTitleLength) return line;
+
+        // Not between the two halves of an emoji.
+        var length = char.IsHighSurrogate(line[MaxTitleLength - 1]) ? MaxTitleLength - 1 : MaxTitleLength;
+        return line[..length].TrimEnd() + "…";
+    }
+
+    private static string Describe(Exception ex)
+    {
+        // Some messages only say "see inner exception".
+        var cause = ex.GetBaseException().Message;
+        return ex.Message.Contains(cause, StringComparison.Ordinal) ? ex.Message : $"{ex.Message} {cause}";
+    }
+}

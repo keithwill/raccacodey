@@ -1,0 +1,106 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Sessions;
+using Raccacodey.Agent.Storage;
+using Raccacodey.Agent.Tests.Chat;
+using Raccacodey.Agent.Tests.Storage;
+using Raccacodey.Agent.Tools;
+
+namespace Raccacodey.Agent.Tests.Sessions;
+
+/// <summary>A <see cref="ChatManager"/> on a temporary data folder, with scripted replies.</summary>
+internal sealed class TestChats : IAsyncDisposable
+{
+    private readonly TemporaryFolder _folder = new();
+    private readonly List<ChatManager> _managers = [];
+    private readonly ConcurrentDictionary<string, FakeChatCompletionClient> _clients = new();
+
+    public TestChats()
+    {
+        Paths = new AppPaths(_folder.Path);
+        Store = new ChatStore(Paths);
+        Manager = Reload();
+    }
+
+    public AppPaths Paths { get; }
+    public ChatStore Store { get; }
+    public ChatManager Manager { get; private set; }
+
+    /// <summary>The replies for every chat that <see cref="For"/> wasn't called for.</summary>
+    public FakeChatCompletionClient Llm { get; } = new();
+
+    public StubTool Tool { get; } = new("read_file");
+    public ServerSettings? Server { get; set; } = new("http://localhost/v1");
+    public ConcurrentQueue<ServerSettings> ServersUsed { get; } = [];
+    public Func<ServerSettings, Task<int?>> ContextSize { get; set; } = _ => Task.FromResult<int?>(null);
+
+    /// <summary>The replies for the chat that begins with this message. Chats that run at the same
+    /// time each need their own.</summary>
+    public FakeChatCompletionClient For(string firstMessage) => _clients.GetOrAdd(firstMessage, _ => new());
+
+    /// <summary>A new manager on the same data folder, as after a restart. The old one isn't told,
+    /// as when the app has crashed.</summary>
+    public ChatManager Reload(TimeSpan? stopTimeout = null)
+    {
+        Manager = new ChatManager(new ChatDependencies(
+            Store,
+            new ToolSet([Tool]),
+            () => Server,
+            server =>
+            {
+                ServersUsed.Enqueue(server);
+                return new RoutingClient(this);
+            },
+            server => ContextSize(server)))
+        {
+            StopTimeout = stopTimeout ?? TimeSpan.FromSeconds(30),
+        };
+        _managers.Add(Manager);
+        return Manager;
+    }
+
+    public async Task<LiveChat> OpenAsync(Guid id)
+    {
+        var chat = await Manager.OpenAsync(id);
+        Assert.That(chat, Is.Not.Null);
+        return chat!;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var manager in _managers) await manager.StopAllAsync();
+        _folder.Dispose();
+    }
+
+    /// <summary>Waits until something that happens on another thread has happened.</summary>
+    public static async Task UntilAsync(
+        Func<bool> condition, [CallerArgumentExpression(nameof(condition))] string description = "")
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline) Assert.Fail($"Never happened: {description}");
+            await Task.Delay(2);
+        }
+    }
+
+    public static string[] Describe(ChatTurn turn) => turn.Items.Select(item => item switch
+    {
+        AssistantTextItem text => $"text{(text.IsComplete ? "" : " (open)")}: {text.Text}",
+        ReasoningItem reasoning => $"reasoning{(reasoning.IsComplete ? "" : " (open)")}: {reasoning.Text}",
+        ToolCallItem call => $"{call.ToolName} {call.State}: {call.Result}",
+        _ => item.ToString()!,
+    }).ToArray();
+
+    public static string[] Describe(RecordedRequest request) =>
+        request.Messages.Select(message => $"{message.Role}: {message.Content}").ToArray();
+
+    private sealed class RoutingClient(TestChats owner) : IChatCompletionClient
+    {
+        public IAsyncEnumerable<LlmStreamEvent> StreamAsync(
+            IReadOnlyList<ChatMessage> messages, IReadOnlyList<ChatTool> tools, CancellationToken cancellationToken) =>
+            owner._clients.GetValueOrDefault(messages[1].Content, owner.Llm)
+                .StreamAsync(messages, tools, cancellationToken);
+    }
+}
