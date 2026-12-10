@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace Raccacodey.Agent.Tests.Storage;
 
 /// <summary>A link to a folder, which doesn't have to exist. Disposing it removes only the link. Do that
-/// before deleting the folder that holds it, because that can fail when the target is gone.</summary>
+/// before deleting the folder that holds it, because that fails on a junction.</summary>
 internal sealed class FolderLink : IDisposable
 {
     public FolderLink(string path, string target)
