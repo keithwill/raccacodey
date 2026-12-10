@@ -258,7 +258,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Add the end of a turn with the changed files and Undo, the dialog, and a message for files that couldn't be put back. Add the sentence about scratch files to `DeleteDialog`.
   - Done when, in the running app, `write` then Undo removes the file, `write` twice then undoing the first asks, a file changed in another editor asks, and Cancel changes nothing.
 
-- [ ] **10. Publish and document**
+- [x] **10. Publish and document** (d13277c)
   - Publish for `win-x64`, `linux-x64` and `osx-arm64` as in step 1. Run the Windows publish and repeat the checks of steps 3, 5, 6, 7 and 9.
   - Update `README.md`: what the agent can write and where, the question, Undo and what it doesn't cover, and that deleting a chat deletes its scratch files.
   - Update `design.md`: the status, a link to this plan in the build order, "Allow once", removing folders, how Undo treats later changes, and "ask before edits" in step 3 of the build order.
