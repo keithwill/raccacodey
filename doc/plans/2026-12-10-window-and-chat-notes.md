@@ -25,3 +25,11 @@ What each step of the [plan](2026-12-10-window-and-chat.md) learned that later s
 - `AppPaths` has no session paths yet, so step 8 adds them. `AtomicFile.WriteAllText` always uses `<path>.tmp`, so calls for the same file must not overlap.
 - **Two copies on one data folder need the same `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`.** Otherwise the second window stays blank, ignores being closed, and has to be killed. With the same port, both pages are listed at `/json`, and the newer one came first. Copies with different data folders need different ports.
 - A data folder that can't be created shows the fatal error box, not the already running page.
+
+## Step 4: LLM client
+
+- Everything is in `Raccacodey.Agent/Llm`, including `ChatMessage` and the other types in `ChatTypes.cs`, so `Llm` doesn't depend on `Chat`. `FakeHttpMessageHandler` is in `Raccacodey.Agent.Tests/Llm`. `LlmUsageUpdate` keeps `CachedTokens`, which isn't a timing field.
+- **Fixed in the copy, not listed in the plan**: an `error` sent inside the stream was ignored and now throws `HttpRequestException`, as a failed status does, so step 7 sees both the same way. A `<` shortly before `</think>` hid the tag. `LlmReasoningClose` wasn't sent when a tool call or the end of the reply came straight after `reasoning_content`. A null `cached_tokens` or tool call `index` threw. With inline tags that are never closed, there is still no `LlmReasoningClose`, so step 8 should close reasoning when the turn ends.
+- **Left as in yamca**: a tool call without an id is dropped without a message, calls without an `index` are merged into one, and a stream that ends without `[DONE]` or a finish reason counts as complete.
+- `ServerClientFactory` isn't registered in `Program.cs`, since nothing uses it yet. The step that first needs it adds `AddHttpClient()` and the factory, beside `SettingsStore`. Its `HttpClient` has no timeout, so step 5 must set its own, and it throws `UriFormatException` if the saved URL isn't valid.
+- Left out of yamca's tests: `SerializeRequest_ProducesWireFaithfulJson` (the preview is gone, and the request body tests cover the format), `UsageChunk_LlamaCppTimings_ProvidesThroughput`, and the speed checks in `UsageChunk_EmitsLlmUsageUpdate`. `CreateCompletionClient_ReturnsConfiguredClient` became a test of the model and URL that are sent.

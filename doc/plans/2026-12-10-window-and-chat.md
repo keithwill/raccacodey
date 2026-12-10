@@ -224,7 +224,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Test: the override variable, a second lock failing and then succeeding after release, settings surviving a save and load, and an invalid settings file being set aside.
   - Done when a second launch shows the already running page.
 
-- [ ] **4. LLM client**
+- [x] **4. LLM client** (301e0c4)
   - Copy `ChatTypes`, `LlmStreamEvent`, `IChatCompletionClient`, `OpenAIChatCompletionClient` and `ReasoningTagStripper`, with their tests and `FakeHttpMessageHandler`. Leave out `IChatRequestPreview` and the timing fields used only for metrics.
   - Add `ServerSettings`, and `ServerClientFactory` from `EndpointClientFactory`.
 
