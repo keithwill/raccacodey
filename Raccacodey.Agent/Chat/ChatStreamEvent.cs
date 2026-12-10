@@ -1,0 +1,65 @@
+using Raccacodey.Agent.Llm;
+
+namespace Raccacodey.Agent.Chat;
+
+/// <summary>What happens during one turn, in order. The chat shows messages, reasoning and tool
+/// cards from these.</summary>
+public abstract record ChatStreamEvent;
+
+/// <summary>A request is about to be sent to the model. Nothing comes back until the server has
+/// processed the prompt, so the UI can show that it is waiting.</summary>
+public sealed record ModelRequestStartedEvent : ChatStreamEvent
+{
+    public static readonly ModelRequestStartedEvent Instance = new();
+}
+
+/// <summary>The next piece of the reply's text.</summary>
+public sealed record AssistantTokenEvent(string Delta) : ChatStreamEvent;
+
+/// <summary>The next piece of the model's reasoning, which isn't kept in the history.</summary>
+public sealed record ReasoningTokenEvent(string Delta) : ChatStreamEvent;
+
+/// <summary>A block of reasoning has ended, so the UI can collapse it.</summary>
+public sealed record ReasoningCompleteEvent : ChatStreamEvent
+{
+    public static readonly ReasoningCompleteEvent Instance = new();
+}
+
+/// <summary>The model has started writing one or more tool calls, which can take a while. Comes
+/// before <see cref="AssistantMessageEvent"/>.</summary>
+public sealed record ToolCallGenerationStartedEvent : ChatStreamEvent
+{
+    public static readonly ToolCallGenerationStartedEvent Instance = new();
+}
+
+/// <summary>The model has finished one reply, which is now in the history. If it has tool calls,
+/// they run next.</summary>
+public sealed record AssistantMessageEvent(
+    string Content,
+    IReadOnlyList<LlmToolCallRequest> ToolCalls) : ChatStreamEvent;
+
+/// <summary>A tool call is about to be checked and run. Raised for every call, also when the tool
+/// doesn't exist or <paramref name="ArgumentsJson"/> isn't valid JSON.</summary>
+public sealed record ToolCallStartedEvent(string CallId, string ToolName, string ArgumentsJson) : ChatStreamEvent;
+
+/// <summary>A tool call has ended, and its result is now in the history. Always follows a
+/// <see cref="ToolCallStartedEvent"/> with the same id, unless the turn is stopped first.</summary>
+public sealed record ToolCallResultEvent(string CallId, string ToolName, bool IsError, string Content) : ChatStreamEvent;
+
+/// <summary>The token counts the server reported for the current reply.</summary>
+public sealed record UsageUpdateEvent(
+    int PromptTokens,
+    int CompletionTokens,
+    int? CachedTokens) : ChatStreamEvent;
+
+/// <summary>The turn has ended by itself. A turn that is stopped or fails throws instead.</summary>
+public sealed record TurnCompleteEvent(TurnCompletionReason Reason) : ChatStreamEvent;
+
+public enum TurnCompletionReason
+{
+    /// <summary>The model replied without calling a tool.</summary>
+    AssistantReply,
+
+    /// <summary>The model was still calling tools after <see cref="AgentLoop.MaxRoundTrips"/>.</summary>
+    RoundTripLimitReached,
+}
