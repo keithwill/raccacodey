@@ -1,18 +1,39 @@
 @inject IDialogService Dialogs
+@inject SettingsStore Settings
 
 <MudThemeProvider IsDarkMode="true" />
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />
 
-@* Only a placeholder, to show that the window, MudBlazor and links work. *@
-<div class="placeholder">
-    <MudText Typo="Typo.h4">Raccacodey</MudText>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ShowDialogAsync">Open a dialog</MudButton>
-    <MudLink Href="https://example.com/">Open a web page</MudLink>
-</div>
+@if (Settings.Current.Server is not { } server)
+{
+    <div class="first-run">
+        <MudText Typo="Typo.h4">Raccacodey</MudText>
+        <MudText Class="mb-6">Connect to a server to get started.</MudText>
+        @* The handler makes this component render again, now with a server. *@
+        <ServerForm OnSaved="() => { }" />
+    </div>
+}
+else
+{
+    @* Only a placeholder until there is a chat screen. *@
+    <div class="placeholder">
+        <MudText Typo="Typo.h4">Raccacodey</MudText>
+        <MudText>@server.Url</MudText>
+        <MudText>@(server.Model ?? "No model chosen")</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ShowServerDialogAsync">Server settings</MudButton>
+    </div>
+}
 
 @code {
-    private Task ShowDialogAsync() =>
-        Dialogs.ShowMessageBoxAsync("Raccacodey", "There is nothing here yet.");
+    private async Task ShowServerDialogAsync()
+    {
+        // Neither a click beside the dialog nor Escape closes it, so they can't lose what was typed.
+        // With CloseOnEscapeKey, Escape in the open list of models would close the dialog too.
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false };
+        var dialog = await Dialogs.ShowAsync<ServerDialog>("Server settings", options);
+        // Waiting makes this component render again, now with the new settings.
+        await dialog.Result;
+    }
 }

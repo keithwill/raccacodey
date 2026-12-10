@@ -1,0 +1,9 @@
+<MudDialog DefaultFocus="DefaultFocus.FirstChild">
+    <DialogContent>
+        <ServerForm OnSaved="() => Dialog.Close()" OnCancel="() => Dialog.Cancel()" />
+    </DialogContent>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+}

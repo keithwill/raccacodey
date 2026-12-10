@@ -1,0 +1,274 @@
+#:sdk Microsoft.NET.Sdk.Web
+#:property PublishAot=false
+
+// A stand-in for an OpenAI-compatible server, for checking the UI without a model. It isn't part of
+// the solution, and only answers this computer.
+//
+//   dotnet run tools/fake-server.cs                          listens on http://localhost:8099
+//   dotnet run tools/fake-server.cs -- 8100 --api-key secret another port, and an API key to ask for
+//
+// The first of these words found in the last user message decides the reply:
+//
+//   markdown   long Markdown, about 18,000 characters in 6 seconds
+//   reason     reasoning for 3 seconds, then an answer
+//   tool       a call of list_directory with ".", then an answer that quotes its result
+//   error      half a sentence, then an error. The same every time, so trying again fails too
+//   slow       a word every half second, for 20 seconds
+//   (none)     a short plain reply that quotes the message
+
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+var apiKeyOption = Array.IndexOf(args, "--api-key");
+var apiKey = apiKeyOption >= 0 && apiKeyOption + 1 < args.Length ? args[apiKeyOption + 1] : null;
+var port = args.Length > 0 && int.TryParse(args[0], out var number) ? number : 8099;
+
+// The arguments aren't passed on, so that nothing can change the address it listens on.
+var builder = WebApplication.CreateSlimBuilder();
+builder.Logging.ClearProviders();
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenLocalhost(port));
+var app = builder.Build();
+
+app.Use(async (context, next) =>
+{
+    var allowed = apiKey is null || context.Request.Headers.Authorization == $"Bearer {apiKey}";
+    if (allowed)
+    {
+        await next(context);
+    }
+    else
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        await context.Response.WriteAsJsonAsync(new { error = new { message = "Invalid API key." } });
+    }
+    Log($"{context.Request.Method} {context.Request.Path} {context.Response.StatusCode}");
+});
+
+app.MapGet("/v1/models", () => new
+{
+    @object = "list",
+    data = new[] { "fake-small", "fake-large", "fake-coder" }.Select(id => new { id, @object = "model" }),
+});
+
+// As llama.cpp has it. This is where the app finds the context size.
+app.MapGet("/props", () => new { default_generation_settings = new { n_ctx = 32768 } });
+
+app.MapPost("/v1/chat/completions", async (HttpContext context) =>
+{
+    var request = await JsonNode.ParseAsync(context.Request.Body);
+    var messages = request!["messages"]!.AsArray();
+    var last = messages[^1]!;
+    var userText = messages.Where(m => (string?)m!["role"] == "user").Select(TextOf).LastOrDefault() ?? "";
+
+    context.Response.ContentType = "text/event-stream";
+    var reply = new Reply(context, request.ToJsonString().Length / 4);
+
+    string name;
+    Func<Task> send;
+    if ((string?)last["role"] == "tool")
+        (name, send) = ("answer after a tool", () => AnswerAfterToolAsync(reply, TextOf(last)));
+    else if (Has("markdown"))
+        (name, send) = ("markdown", () => MarkdownAsync(reply));
+    else if (Has("reason"))
+        (name, send) = ("reason", () => ReasonAsync(reply));
+    else if (Has("tool"))
+        (name, send) = ("tool", () => CallToolAsync(reply));
+    else if (Has("error"))
+        (name, send) = ("error", () => FailAsync(reply));
+    else if (Has("slow"))
+        (name, send) = ("slow", () => SlowAsync(reply));
+    else
+        (name, send) = ("plain", () => PlainAsync(reply, messages.Count, userText));
+
+    Log($"Reply: {name}. Model: {request["model"]}. Messages: {messages.Count}.");
+    try
+    {
+        await send();
+    }
+    catch (OperationCanceledException)
+    {
+        Log($"Reply: {name}. The client stopped it.");
+    }
+
+    bool Has(string word) => userText.Contains(word, StringComparison.OrdinalIgnoreCase);
+});
+
+await app.StartAsync();
+Log($"Listening on http://localhost:{port}{(apiKey is null ? "" : ", with an API key")}. Ctrl+C stops it.");
+await app.WaitForShutdownAsync();
+
+static void Log(string text) => Console.WriteLine($"{DateTime.Now:HH:mm:ss} {text}");
+
+// The content is a string, or a list of parts when there are images.
+static string TextOf(JsonNode? message) => message!["content"] switch
+{
+    JsonArray parts => string.Concat(parts.Select(part => (string?)part!["text"])),
+    var content => (string?)content ?? "",
+};
+
+static async Task PlainAsync(Reply reply, int messageCount, string userText)
+{
+    await reply.TextAsync($"This is a plain reply. The request had {messageCount} messages, and the last one said: {userText}", 30);
+    await reply.EndAsync();
+}
+
+static async Task MarkdownAsync(Reply reply)
+{
+    var text = new StringBuilder("""
+        # A long reply
+
+        It has **bold**, *italic*, ~~struck out~~ and `inline code`, a [web link](https://example.com/),
+        a [link to a local file](file:///C:/Windows/win.ini), a [script link](javascript:alert(1)), and
+        an image: ![a picture](https://example.com/picture.png).
+
+        Raw HTML should show as text: <b>not bold</b> <script>alert(1)</script>
+
+        > A quote,
+        > on two lines.
+
+        1. First
+        2. Second
+           - Nested
+           - Nested too
+
+        | Name | Size | Notes |
+        |---|---:|---|
+        | `Program.cs` | 120 | Where it starts |
+        | `Game.cs` | 4,096 | Everything else |
+
+        ---
+
+        """);
+
+    for (var section = 1; section <= 40; section++)
+    {
+        text.Append($$"""
+
+
+            ## Section {{section}}
+
+            This paragraph is here to fill the screen, so that scrolling can be checked while the reply is
+            still arriving. Section {{section}} of 40 says the same as all the others.
+
+            - A point with `code` in it
+            - A point with **bold** text in it
+
+            ```csharp
+            // Section {{section}}. This line is long on purpose, so that it has to scroll sideways instead of making the whole window wider.
+            public static int Square(int value)
+            {
+                return value * value;
+            }
+            ```
+            """);
+    }
+
+    text.Append("\n\nThis is the end of the long reply.");
+    await reply.TextAsync(text.ToString().ReplaceLineEndings("\n"), 10, chunkLength: 50);
+    await reply.EndAsync();
+}
+
+static async Task ReasonAsync(Reply reply)
+{
+    await reply.TextAsync(
+        "The user wants to see some reasoning. First I look at the question. Then I think about what a good "
+        + "answer needs. It should be short, and it should come after this text. That is all, so now I can answer.",
+        80, field: "reasoning_content");
+    await reply.TextAsync("This is the answer. The reasoning came before it.", 30);
+    await reply.EndAsync();
+}
+
+// The arguments arrive in pieces, as they do from a real server.
+static async Task CallToolAsync(Reply reply)
+{
+    await reply.TextAsync("I will look at the folder.", 30);
+    await reply.DeltaAsync(new
+    {
+        tool_calls = new[]
+        {
+            new { index = 0, id = $"call_{Guid.NewGuid():N}", type = "function", function = new { name = "list_directory", arguments = "" } },
+        },
+    });
+    foreach (var piece in new[] { "{\"pa", "th\": ", "\".\"}" })
+    {
+        await Task.Delay(100, reply.Stopped);
+        await reply.DeltaAsync(new { tool_calls = new[] { new { index = 0, function = new { arguments = piece } } } });
+    }
+    await reply.EndAsync("tool_calls");
+}
+
+static async Task AnswerAfterToolAsync(Reply reply, string result)
+{
+    var start = string.Join('\n', result.ReplaceLineEndings("\n").Split('\n').Take(10));
+    await reply.TextAsync($"The tool has answered. Its result starts with:\n\n```\n{start}\n```", 30);
+    await reply.EndAsync();
+}
+
+static async Task FailAsync(Reply reply)
+{
+    await reply.TextAsync("This reply will stop in the middle of", 50);
+    await reply.SendAsync(new { error = new { code = 500, message = "The fake server failed on purpose.", type = "server_error" } });
+}
+
+static async Task SlowAsync(Reply reply)
+{
+    for (var i = 1; i <= 40; i++)
+        await reply.TextAsync(i < 40 ? $"word{i} " : "end.", 500);
+    await reply.EndAsync();
+}
+
+/// <summary>Writes one reply as a stream of events.</summary>
+internal sealed class Reply(HttpContext context, int promptTokens)
+{
+    private readonly string _id = $"chatcmpl-{Guid.NewGuid():N}";
+    private int _pieces;
+
+    /// <summary>Cancelled when the client closes the connection.</summary>
+    public CancellationToken Stopped => context.RequestAborted;
+
+    /// <summary>Sends text a word at a time, or in pieces of a fixed length.</summary>
+    public async Task TextAsync(string text, int delay, string field = "content", int? chunkLength = null)
+    {
+        for (var start = 0; start < text.Length;)
+        {
+            var space = text.IndexOf(' ', start);
+            var end = chunkLength is { } length ? Math.Min(start + length, text.Length)
+                : space < 0 ? text.Length
+                : space + 1;
+            await DeltaAsync(new Dictionary<string, string> { [field] = text[start..end] });
+            await Task.Delay(delay, Stopped);
+            start = end;
+        }
+    }
+
+    public Task DeltaAsync(object delta)
+    {
+        _pieces++;
+        return SendChoiceAsync(delta, null);
+    }
+
+    /// <summary>Sends the finish reason, then the token counts, then the end of the stream.</summary>
+    public async Task EndAsync(string finishReason = "stop")
+    {
+        await SendChoiceAsync(new { }, finishReason);
+        await SendAsync(new
+        {
+            id = _id,
+            choices = Array.Empty<object>(),
+            usage = new { prompt_tokens = promptTokens, completion_tokens = _pieces, total_tokens = promptTokens + _pieces },
+        });
+        await WriteAsync("[DONE]");
+    }
+
+    public Task SendAsync(object data) => WriteAsync(JsonSerializer.Serialize(data));
+
+    private Task SendChoiceAsync(object delta, string? finishReason) =>
+        SendAsync(new { id = _id, choices = new[] { new { index = 0, delta, finish_reason = finishReason } } });
+
+    private async Task WriteAsync(string data)
+    {
+        await context.Response.WriteAsync($"data: {data}\n\n", Stopped);
+        await context.Response.Body.FlushAsync(Stopped);
+    }
+}

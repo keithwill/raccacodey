@@ -1,0 +1,165 @@
+@* Used both as the first-run screen and in ServerDialog. *@
+@implements IDisposable
+@inject ServerProbe Probe
+@inject SettingsStore Settings
+
+<div class="server-form">
+    @* A form, so that Enter in either field connects. The model is outside it, because Enter there
+       chooses from the list. *@
+    <form class="connection" @onsubmit="ConnectAsync">
+        <MudTextField T="string" Value="_url" ValueChanged="SetUrl" Immediate="true" AutoFocus="true"
+                      Label="Server URL" Placeholder="http://localhost:8080" HelperText="Any OpenAI-compatible server."
+                      Variant="Variant.Outlined" ReadOnly="_connecting" spellcheck="false" autocomplete="off" />
+        <MudTextField T="string" Value="_apiKey" ValueChanged="SetApiKey" Immediate="true"
+                      Label="API key" HelperText="Leave blank if the server doesn't need one."
+                      InputType="InputType.Password" Variant="Variant.Outlined" ReadOnly="_connecting" autocomplete="off" />
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled"
+                   Color="@(SavableUrl is null ? Color.Primary : Color.Default)"
+                   Disabled="@(_connecting || string.IsNullOrWhiteSpace(_url))">
+            @(_connecting ? "Connecting…" : "Connect")
+        </MudButton>
+    </form>
+
+    @if (_result is { Success: true } connected)
+    {
+        <MudAlert Severity="Severity.Success" Class="server-message">Connected to @connected.Url.</MudAlert>
+    }
+    else if (_result is { } failed)
+    {
+        <MudAlert Severity="Severity.Error" Class="server-message">@failed.Error</MudAlert>
+    }
+
+    <MudAutocomplete T="string" @bind-Value="_model" SearchFunc="FindModelsAsync" CoerceValue="true" Strict="false"
+                     MaxItems="null" ResetValueOnEmptyText="true" Modal="false"
+                     Label="Model" HelperText="@ModelHelp" Variant="Variant.Outlined" spellcheck="false" />
+
+    @if (_saveError is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="server-message">@_saveError</MudAlert>
+    }
+
+    <div class="actions">
+        @if (OnCancel.HasDelegate)
+        {
+            <MudButton OnClick="OnCancel">Cancel</MudButton>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync"
+                   Disabled="@(_connecting || SavableUrl is null)">
+            @(_result is { Success: false, Url: not null } ? "Save anyway" : "Save")
+        </MudButton>
+    </div>
+</div>
+
+@code {
+    private readonly CancellationTokenSource _closed = new();
+    private ServerSettings? _saved;
+    private string _url = "";
+    private string _apiKey = "";
+    private string? _model;
+    private bool _connecting;
+    private string? _saveError;
+
+    // What Connect found for the URL and API key in the fields. Null when they have changed since.
+    private ConnectResult? _result;
+
+    /// <summary>Raised after the settings have been saved.</summary>
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    /// <summary>There is a Cancel button only when this is set.</summary>
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    /// <summary>Null when there is nothing to save yet. What was typed can lack the http:// or the /v1
+    /// that is needed, so only a URL from Connect can be saved, or the one that already is.</summary>
+    private string? SavableUrl =>
+        _result is not null ? _result.Url
+        : _saved is not null && _url.Trim() == _saved.Url && ApiKey == _saved.ApiKey ? _saved.Url
+        : null;
+
+    private string? ApiKey => NullIfBlank(_apiKey);
+
+    private string ModelHelp => _result switch
+    {
+        { Success: true, Models.Count: 0 } => "The server didn't list any models. Type a name, or leave this blank.",
+        { Success: true } when NullIfBlank(_model) is { } model && !_result.Models.Contains(model) =>
+            "The server doesn't list this model.",
+        { Success: true, Models.Count: > 1 } => $"Choose one of the server's {_result.Models.Count} models, or type a name.",
+        { Success: true } => "The only model on the server.",
+        _ => "Connect to list the server's models. Can be blank if it only has one.",
+    };
+
+    protected override void OnInitialized()
+    {
+        _saved = Settings.Current.Server;
+        _url = _saved?.Url ?? "";
+        _apiKey = _saved?.ApiKey ?? "";
+        _model = _saved?.Model;
+    }
+
+    private void SetUrl(string? url)
+    {
+        _url = url ?? "";
+        _result = null;
+    }
+
+    private void SetApiKey(string? apiKey)
+    {
+        _apiKey = apiKey ?? "";
+        _result = null;
+    }
+
+    private async Task ConnectAsync()
+    {
+        // Enter submits the form even where the button is disabled.
+        if (_connecting || string.IsNullOrWhiteSpace(_url)) return;
+
+        _connecting = true;
+        _result = null;
+        try
+        {
+            _result = await Probe.ConnectAsync(_url, ApiKey, _closed.Token);
+            if (_result.Models.Count == 1 && NullIfBlank(_model) is null) _model = _result.Models[0];
+        }
+        catch (OperationCanceledException)
+        {
+            // The form was closed.
+        }
+        finally
+        {
+            _connecting = false;
+        }
+    }
+
+    private Task<IEnumerable<string>> FindModelsAsync(string? text, CancellationToken cancellationToken)
+    {
+        IEnumerable<string> models = _result?.Models ?? [];
+        if (!string.IsNullOrWhiteSpace(text))
+            models = models.Where(model => model.Contains(text.Trim(), StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(models);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (SavableUrl is not { } url) return;
+
+        try
+        {
+            Settings.Save(Settings.Current with { Server = new ServerSettings(url, ApiKey, NullIfBlank(_model)) });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _saveError = $"The settings can't be saved. Details: {ex.Message}";
+            return;
+        }
+
+        _saveError = null;
+        await OnSaved.InvokeAsync();
+    }
+
+    private static string? NullIfBlank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+}

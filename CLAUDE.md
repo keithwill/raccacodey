@@ -44,3 +44,11 @@ dotnet run --project Raccacodey.App
 
 A request for a missing asset returns status 200 with `text/plain`, so check the
 content type and not only the status.
+
+`tools/fake-server.cs` stands in for a real server at `http://localhost:8099`, with
+scripted replies chosen by words in the message. The comment at its top lists them. It
+isn't part of the solution, so `dotnet build` doesn't check it.
+
+```sh
+dotnet run tools/fake-server.cs
+```

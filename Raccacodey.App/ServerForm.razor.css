@@ -1,0 +1,20 @@
+.server-form, .connection {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.connection ::deep button {
+    align-self: flex-start;
+}
+
+/* The details can hold long URLs. */
+.server-form ::deep .server-message {
+    overflow-wrap: anywhere;
+}
+
+.actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
