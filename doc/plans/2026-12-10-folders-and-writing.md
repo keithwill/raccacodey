@@ -240,7 +240,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Add words to `tools/fake-server.cs`: `write` (writes `notes.txt` with new content each time), `edit` (changes a line of it), `delete` (deletes it) and `outside` (writes to `raccacodey-fake` in the temporary folder). List them in its top comment.
   - Done when each word gives the expected file and card in a chosen folder, and `outside` gives a failed card.
 
-- [ ] **6. Asking about a folder**
+- [x] **6. Asking about a folder** (485b0f7)
   - Add `WriteQuestion`, `LiveChat.Question`, the question above the composer, "Waiting for you" and the mark in the sidebar.
   - Test: each answer, the suggested folder with a `.git` folder, a `.git` file and neither, "Allow once" not covering the next call, a folder removed while a turn runs, and Stop, deleting the chat and `StopAllAsync` while a question is open.
   - Done when `outside` can be answered in all three ways in the running app, also after switching to another chat and back.

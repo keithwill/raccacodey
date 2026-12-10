@@ -40,3 +40,11 @@ What each step of the [plan](2026-12-10-folders-and-writing.md) learned that lat
 - **Decisions**: `edit_file` looks for both kinds of line endings at once, not for CRLF only when the given text isn't found. Otherwise text that is in a mixed file both ways would be changed in one place without a word. A match that starts or ends inside a CRLF doesn't count, or `"\nfoo"` would leave a stray CR behind. `write_file` turns a file that isn't UTF-8 into UTF-8 with the line endings as given.
 - **Fake server**: `edit` only works after `write`, and fails with "File not found" or "not found" otherwise. `outside` is checked before `error`. Words in the `[Note: ...]` lines don't count, because the note for an added folder has "write" in it.
 - Tests of tools that change files derive from `WriteToolTests`, which has a real `FileChanger`. On Windows 11 `CON` in a folder is an ordinary file name, and `NUL` still isn't.
+
+## Step 6: Asking about a folder
+
+- **How it works**: `FileChanger.OpenAsync` asks through a delegate. `LiveChat.AskAsync` sets `Question` and `TurnActivity.WaitingForUser`, and adds the folder. After every answer the path is checked from the start, so a link that changed meanwhile is asked about again. `ChatListItem` has `IsWaiting`, and `IsRunning` stays true.
+- **Telling the model about the folder**: `IFileChanger.TakeNote()`, which the plan doesn't have. `AgentLoop` puts the note after the tool's result, whatever that is, so the result on the card ends with "The user added the folder ...". If the turn is stopped before there is a result, the note goes in the next message.
+- **Decisions**: the folders are radio buttons, in `WriteQuestionView.razor`. A folder selected there but not yet added is forgotten when switching chats. Adding the folder from the folder menu instead doesn't close the question, and any of its answers still works.
+- **In tests**: the delegate of `WriteToolTests` always refuses and fills `Asked`. In a chat's tests, answer `_chat.Question`, or the chat waits until it is stopped. `ChatQuestionTests` shows both.
+- **Repeating the checks**: the question is the element with the `aria-label` "Question about a folder". The fake server looks for `write` before `outside`, so "write outside" writes in the working folder.
