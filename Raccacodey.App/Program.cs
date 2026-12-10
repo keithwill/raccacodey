@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using Photino.Blazor;
 using Photino.NET;
+using Raccacodey.Agent.Storage;
 
 namespace Raccacodey.App;
 
@@ -22,14 +23,31 @@ internal static class Program
 
         PhotinoApplication.SetWebView2RuntimeAutoInstallEnabled(true);
 
+        var paths = AppPaths.FromEnvironment();
+        // Declared before the app, so it is released only after everything else has been disposed.
+        using var dataFolderLock = DataFolderLock.TryAcquire(paths);
+
         var builder = PhotinoBlazorApp.CreateBuilder(args);
-        builder.RootComponents.Add<AppRoot>("#app");
         builder.Services.AddMudServices();
+        if (dataFolderLock is not null)
+        {
+            builder.RootComponents.Add<AppRoot>("#app");
+            builder.Services.AddSingleton(paths);
+            builder.Services.AddSingleton<SettingsStore>();
+        }
+        else
+        {
+            // This copy must not use the data files, so it doesn't get the services that do.
+            builder.RootComponents.Add<AlreadyRunning>("#app");
+        }
 
         builder.ConfigureMainWindow(window => window
             .SetTitle("Raccacodey")
             .SetSize(1200, 800)
             .SetMinSize(720, 480)
+            // Copies that share a data folder share this too. WebView2 allows that while both start it
+            // with the same options.
+            .SetUserDataFolder(paths.WebViewFolder)
             .SetDevToolsEnabled(IsDebug)
             // Off in Release so F5 can't reload the app.
             .SetBrowserAcceleratorKeysEnabled(IsDebug));

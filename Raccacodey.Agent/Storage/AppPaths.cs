@@ -1,0 +1,45 @@
+namespace Raccacodey.Agent.Storage;
+
+/// <summary>
+/// Where Raccacodey's own files are. No other class works out these paths. Creating one doesn't
+/// touch the disk.
+/// </summary>
+public sealed class AppPaths
+{
+    /// <summary>The environment variable that overrides the data folder.</summary>
+    public const string DataFolderVariable = "RACCACODEY_DATA_DIR";
+
+    public AppPaths(string root)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        Root = Path.GetFullPath(root);
+    }
+
+    /// <summary>The data folder, which holds everything else.</summary>
+    public string Root { get; }
+
+    public string SettingsFile => Path.Combine(Root, "settings.json");
+
+    /// <summary>Where a settings file that can't be parsed is moved.</summary>
+    public string InvalidSettingsFile => Path.Combine(Root, "settings.invalid.json");
+
+    public string LockFile => Path.Combine(Root, "raccacodey.lock");
+
+    /// <summary>WebView2's own data. Only used on Windows.</summary>
+    public string WebViewFolder => Path.Combine(Root, "webview");
+
+    /// <summary>
+    /// Uses the folder named by <see cref="DataFolderVariable"/>, or the user's local app data
+    /// folder when it is missing or blank.
+    /// </summary>
+    public static AppPaths FromEnvironment()
+    {
+        var root = Environment.GetEnvironmentVariable(DataFolderVariable);
+        if (!string.IsNullOrWhiteSpace(root)) return new AppPaths(root);
+
+        // Without DoNotVerify this is an empty string on Linux when ~/.local/share doesn't exist yet.
+        var localAppData = Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+        return new AppPaths(Path.Combine(localAppData, "Raccacodey"));
+    }
+}
