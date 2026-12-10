@@ -392,6 +392,10 @@ public class ChatManagerTests
         using var link = new FolderLink(Path.Combine(chat.ScratchFolder, "link"), elsewhere);
         Assert.That(_chats.Manager.HasScratchFiles(chat.Id), Is.False, "Only folders and a link");
 
+        Directory.CreateDirectory(Path.Combine(chat.ScratchFolder, "output"));
+        File.WriteAllText(Path.Combine(chat.ScratchFolder, "output", "command-1.txt"), "a");
+        Assert.That(_chats.Manager.HasScratchFiles(chat.Id), Is.False, "Only the output of a command");
+
         var file = Path.Combine(folder, "a.txt");
         File.WriteAllText(file, "a");
         File.SetAttributes(file, FileAttributes.Hidden);

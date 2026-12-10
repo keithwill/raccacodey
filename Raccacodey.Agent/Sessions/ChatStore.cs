@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Raccacodey.Agent.Commands;
+using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Storage;
 
 namespace Raccacodey.Agent.Sessions;
@@ -81,7 +83,7 @@ public sealed class ChatStore
         AtomicFile.WriteAllText(_paths.ChatFile(id), JsonSerializer.Serialize(chat, JsonOptions));
 
     /// <summary>Whether there are files anywhere in a chat's scratch folder. Empty folders don't
-    /// count.</summary>
+    /// count, and neither does the saved output of commands.</summary>
     internal bool HasScratchFiles(Guid id)
     {
         var options = new EnumerationOptions
@@ -92,7 +94,9 @@ public sealed class ChatStore
             AttributesToSkip = FileAttributes.ReparsePoint,
         };
         var folder = _paths.ScratchFolder(id);
-        return Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*", options).Any();
+        var output = Path.Combine(folder, CommandOutput.FolderName) + Path.DirectorySeparatorChar;
+        return Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*", options)
+            .Any(file => !file.StartsWith(output, WriteRules.PathComparison));
     }
 
     /// <summary>Removes a chat's folder with everything in it, but not what links in it lead to. Does
