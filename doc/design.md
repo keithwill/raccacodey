@@ -1,6 +1,6 @@
 # Raccacodey design sketch
 
-Status: draft, 2026-12-10. Step 1 of the [build order](#build-order) is built, following its [detailed plan](plans/2026-12-10-window-and-chat.md). The rest isn't built yet.
+Status: draft, 2026-12-10. Steps 1 and 2 of the [build order](#build-order) are built, following the plans linked there. The rest isn't built yet.
 
 Raccacodey is a desktop AI agent for local models. You open it like any other app, give it the URL of an OpenAI-compatible server, and chat. It can read anything you can read, write in the folders you add, and run the commands you allow. It is mainly for coding and small games, but handles general requests too.
 
@@ -44,9 +44,13 @@ A session is one chat plus its folders. Sessions are saved as they go and listed
 - **Reading** is allowed anywhere the user's account can read. There is no blocklist.
 - **Writing** is allowed in the session's folders and its scratch directory.
 - **The working folder** is the first folder added before the first message. Relative paths, searches and commands start there. With no folders, it is the scratch directory, so a general request needs no setup. It is part of the system prompt, so it doesn't change once the chat has started.
-- **Writing somewhere else** pauses and asks whether to add that folder to the session.
-- Symlinks and junctions are resolved before a write is checked, as yamca's `Workspace.Resolve` does, but against several folders.
-- Folders can still be added after that. They become writable and are announced in a new message, so the system prompt and the server's prompt cache stay as they were.
+- **Writing somewhere else** pauses and asks. The user picks one:
+  - **Add folder** adds a folder to the session: the file's own or any above it. The repository's root is already selected, or the file's own folder when there is no repository.
+  - **Allow once** allows only that change, which is copied and can be undone like any other.
+  - **Don't allow** gives the model an error that says not to try again unless the user asks.
+- **Raccacodey's own data folder** can't be written to, even if it is inside one of the session's folders, and nothing is asked. The session's scratch directory is the only exception.
+- Symlinks and junctions are resolved before a write is checked, also those inside a link's target. A link that can't be resolved is an error.
+- **Folders can be added and removed at any time**, also while a turn runs. Only the working folder is fixed once the chat has started. The next message to the model starts with a note about each change (a folder added from the question is in the tool's result instead), so the system prompt and the server's prompt cache stay as they were.
 
 ## Tools
 
@@ -127,7 +131,11 @@ Before a file tool changes or deletes a file, the file is copied to `backups/`. 
 
 - **Whole copies, not diffs.** A copy restores the exact bytes whatever the encoding or file type, and doesn't depend on any other copy being intact. Source files are small, so the space isn't a concern.
 - If the copy can't be made, the write doesn't happen.
-- Each turn that changed files has an **Undo** action, which puts them back as they were before the turn. If a file has changed since the agent last wrote it, Undo asks before replacing it.
+- Each turn that changed files has an **Undo** action, which puts them back as they were before the turn. Any turn can be undone, not only the newest.
+- **Undo asks before it loses other changes.** If a later turn or anything else has changed a file since, Undo names it, and nothing is touched until the user agrees. This includes a file that something else edited between two changes of the same turn.
+- If some files can't be put back, the others are, and Undo can be tried again.
+- The next message to the model says which files were undone and to read them again. An undo can't be undone.
+- Files in the scratch directory aren't copied, so Undo doesn't cover them.
 - Writes by a subagent belong to the session that started it.
 - Changes made by commands aren't copied, so Undo doesn't cover them.
 - Deleting a session deletes its scratch files and copies.
@@ -201,8 +209,8 @@ Code is copied, not shared, so fixes don't flow between the two.
 Each step ends with something that runs.
 
 1. **Window and chat** ([plan](plans/2026-12-10-window-and-chat.md)). Connect to a server, saved chats with a sidebar, one working folder, the four read-only tools. Publish for all three platforms, and run on Windows.
-2. **Folders and writing.** Several folders per session, write tools, file copies, Undo.
-3. **Commands.** `run_command`, long output, prefixes, the approval prompt, the settings page with the editable system prompt.
+2. **Folders and writing** ([plan](plans/2026-12-10-folders-and-writing.md)). Several folders per session, write tools, file copies, Undo.
+3. **Commands.** `run_command`, long output, prefixes, the approval prompt, "ask before edits", the settings page with the editable system prompt.
 4. **Background processes.**
 5. **Subagent.**
 6. **Finish.** Summarizing and the context size field, theme, icon, first-run polish, a zip per platform.
