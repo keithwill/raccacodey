@@ -228,7 +228,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Copy `ChatTypes`, `LlmStreamEvent`, `IChatCompletionClient`, `OpenAIChatCompletionClient` and `ReasoningTagStripper`, with their tests and `FakeHttpMessageHandler`. Leave out `IChatRequestPreview` and the timing fields used only for metrics.
   - Add `ServerSettings`, and `ServerClientFactory` from `EndpointClientFactory`.
 
-- [ ] **5. Server probing**
+- [x] **5. Server probing** (ff12bf8)
   - Add `ServerProbe` from `EndpointHealthService`, with the URL rules and messages above.
   - Test each URL rule, a refused connection, a timeout, 401, 404, a page that isn't JSON, an empty model list, and each context size source.
 
