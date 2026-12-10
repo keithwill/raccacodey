@@ -241,7 +241,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Add `ChatSession`, `ChatStreamEvent`, `AgentLoop` and `SystemPrompt`, with `FakeChatCompletionClient` and the yamca tests that still apply.
   - Add tests for stopping during a reply, stopping during a tool call and then sending again, a server failure partway through, cards for unknown tools and invalid JSON, and `AGENTS.md` being present, missing and too long.
 
-- [ ] **8. Sessions**
+- [x] **8. Sessions** (f9b5920)
   - Copy `ChatTurn` and `ChatTurnApplier`. Add the saved forms, `ChatStore`, `LiveChat` and `ChatManager`.
   - Test: a chat surviving a save and load with reasoning and failed tool calls, resuming a loaded chat, the interrupted turn, an unreadable session, titles, two chats running at once, deleting a running chat without its folder coming back, and `StopAllAsync` saving partial replies.
 
