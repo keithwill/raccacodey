@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Raccacodey.Agent.Tests/Raccacodey.Agent.Tests.csproj" />
+  <Project Path="Raccacodey.Agent/Raccacodey.Agent.csproj" />
+  <Project Path="Raccacodey.App/Raccacodey.App.csproj" />
+</Solution>
