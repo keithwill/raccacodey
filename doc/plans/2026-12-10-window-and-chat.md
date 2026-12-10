@@ -208,7 +208,7 @@ Dark only, as in yamca.
 
 Each step is one commit. All tests pass at the end of every step, and the build gives no warnings.
 
-- [ ] **1. Repository and solution**
+- [x] **1. Repository and solution** (0153449)
   - Run `git init` with the branch `main`. Add `.gitignore` (from yamca), the MIT `LICENSE`, `Raccacodey.slnx`, the three projects, and one test that proves tests are found.
   - Add a short `README.md`, and a `CLAUDE.md` with the build, test and run commands, the project table, `RACCACODEY_DATA_DIR`, and how to check the UI through the debug port.
   - Include `doc/design.md` and this plan in the commit.
