@@ -250,7 +250,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Add a method to `LiveChat` that reads the copy of a change as text. Show the diff in `ToolCallCard`.
   - Done when `write` twice, `edit`, and a write in the scratch folder each show the right diff, also after a restart.
 
-- [ ] **8. Undo in the engine**
+- [x] **8. Undo in the engine** (bd4cc18)
   - Add `ChangedFiles`, `IsUndone`, `UndoAsync` and the note.
   - Test: every row of the table under [Undo](#undo), a file created and then edited, a deleted file whose folder is gone too, undoing the newest turn and then the one before, undoing only the older of two turns on one file, a file that is open elsewhere and then trying again, a missing copy, a change that didn't finish, a path that now leads through a link, a running chat, a failed turn that can't be continued afterwards, and an undone turn after a restart.
 
