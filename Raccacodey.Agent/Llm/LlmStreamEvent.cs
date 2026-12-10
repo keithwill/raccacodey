@@ -1,0 +1,53 @@
+namespace Raccacodey.Agent.Llm;
+
+/// <summary>LLM-client-level events emitted by an <see cref="IChatCompletionClient"/>.
+/// The agent loop turns these into the events the chat shows.</summary>
+public abstract record LlmStreamEvent;
+
+/// <summary>An incremental assistant text fragment.</summary>
+public sealed record LlmContentDelta(string Text) : LlmStreamEvent;
+
+/// <summary>An incremental fragment of model reasoning / chain-of-thought,
+/// extracted from inline tags like <c>&lt;think&gt;...&lt;/think&gt;</c> in the
+/// content stream. Not appended to session history.</summary>
+public sealed record LlmReasoningDelta(string Text) : LlmStreamEvent;
+
+/// <summary>Emitted when a block of reasoning ends: at its closing tag, or when the server
+/// moves on to the reply or a tool call. Signals the UI to collapse the reasoning.</summary>
+public sealed record LlmReasoningClose : LlmStreamEvent
+{
+    public static readonly LlmReasoningClose Instance = new();
+}
+
+/// <summary>Emitted once, the first time a <c>tool_calls</c> delta is observed in the
+/// stream. The model has begun generating one or more tool calls (which may take a while
+/// to stream in full) but no call has completed yet. Lets the UI show a "generating tool
+/// call" indicator during the otherwise-silent gap before execution begins.</summary>
+public sealed record LlmToolCallStreamStarted : LlmStreamEvent
+{
+    public static readonly LlmToolCallStreamStarted Instance = new();
+}
+
+/// <summary>Streaming token-usage snapshot reported by the server. Emitted
+/// once per assistant turn when the server supports it (OpenAI
+/// <c>stream_options.include_usage</c>, llama-server's <c>timings</c>/<c>usage</c>
+/// trailer, vLLM's terminal usage chunk). Lets the UI display real prompt-token
+/// totals rather than our char/4 estimate. <paramref name="CachedTokens"/> is
+/// the number of prompt tokens served from the prompt cache, when reported.</summary>
+public sealed record LlmUsageUpdate(
+    int PromptTokens,
+    int CompletionTokens,
+    int? CachedTokens = null) : LlmStreamEvent;
+
+/// <summary>Final event for one assistant turn. The adapter is responsible for
+/// aggregating fragmented tool-call deltas into completed requests before
+/// emitting this. <paramref name="Reasoning"/> is the full concatenated reasoning
+/// text (may be empty); it is provided for completeness and is not sent back to
+/// the model in subsequent turns.</summary>
+public sealed record LlmAssistantTurnComplete(
+    string Content,
+    IReadOnlyList<LlmToolCallRequest> ToolCalls,
+    string? FinishReason,
+    string Reasoning = "") : LlmStreamEvent;
+
+public sealed record LlmToolCallRequest(string CallId, string ToolName, string ArgumentsJson);
