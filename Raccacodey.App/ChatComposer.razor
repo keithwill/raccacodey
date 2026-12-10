@@ -1,0 +1,77 @@
+@implements IDisposable
+@inject IJSRuntime JS
+
+<div class="composer">
+    @* The page holds the text, not this component. Otherwise a render while a reply arrives could put
+       back older text over what is being typed. *@
+    <textarea @ref="_textarea" @oninput="e => _isBlank = string.IsNullOrWhiteSpace((string?)e.Value)"
+              rows="1" placeholder="Message" aria-label="Message"></textarea>
+    <div class="toolbar">
+        <span class="context" title="@ContextTooltip">@ContextText</span>
+        @if (Chat.IsRunning)
+        {
+            <MudTooltip Text="Stop">
+                <MudIconButton Icon="@Icons.Material.Filled.Stop" Variant="Variant.Filled" Color="Color.Error" Size="Size.Small"
+                               OnClick="StopAsync" aria-label="Stop" />
+            </MudTooltip>
+        }
+        else
+        {
+            <MudTooltip Text="Send">
+                <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                               OnClick="ClickSendAsync" Disabled="_isBlank" aria-label="Send" />
+            </MudTooltip>
+        }
+    </div>
+</div>
+
+@code {
+    private DotNetObjectReference<ChatComposer>? _self;
+    private ElementReference _textarea;
+    private bool _isBlank = true;
+
+    /// <summary>The parent renders this component again when the chat changes.</summary>
+    [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
+
+    private string? ContextText => (Chat.ContextTokens, Chat.MaxContextTokens) switch
+    {
+        (0, _) => null,
+        (var used, { } max) => $"{used:N0} / {max:N0} tokens",
+        (var used, null) => $"{used:N0} tokens",
+    };
+
+    private string? ContextTooltip => (Chat.ContextTokens, Chat.MaxContextTokens) switch
+    {
+        (0, _) => null,
+        (var used, { } max and > 0) => $"This chat takes up {(double)used / max:P0} of the model's context.",
+        _ => "How much of the model's context this chat takes up. The server doesn't say how large that is.",
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _self = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("raccacodeyChat.initComposer", _textarea, _self);
+    }
+
+    /// <summary>Called by the script, for both Enter and the button. Returns whether the text was sent
+    /// and can be cleared.</summary>
+    [JSInvokable]
+    public bool Send(string text)
+    {
+        if (Chat.IsRunning || string.IsNullOrWhiteSpace(text)) return false;
+        // Not awaited, because the task ends with the turn.
+        _ = Chat.SendAsync(text);
+        return true;
+    }
+
+    private async Task ClickSendAsync() => await JS.InvokeVoidAsync("raccacodeyChat.send", _textarea, _self);
+
+    private async Task StopAsync()
+    {
+        Chat.Stop();
+        await _textarea.FocusAsync();
+    }
+
+    public void Dispose() => _self?.Dispose();
+}

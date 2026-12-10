@@ -22,3 +22,70 @@ html, body {
     text-decoration: underline;
     cursor: pointer;
 }
+
+/* Used by both ReasoningCard and ToolCallCard, so it can't be in their own styles. */
+.card {
+    margin: 0.125rem 0;
+    font-size: 0.8125rem;
+}
+
+.card-header {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: 100%;
+    min-height: 1.75rem;
+    padding: 0 0.5rem;
+    border-radius: 4px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.card-header:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.card-header:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+}
+
+.card-title {
+    flex: none;
+}
+
+.card-spacer {
+    flex: 1;
+}
+
+.card-chevron {
+    opacity: 0.5;
+}
+
+.card-body {
+    margin: 0.25rem 0 0.5rem 1rem;
+    padding: 0.25rem 0.75rem;
+    border-left: 2px solid var(--mud-palette-divider);
+}
+
+/* See CopyButton. */
+.copyable {
+    position: relative;
+}
+
+.copyable > .copy-button {
+    position: absolute;
+    top: 0;
+    right: -2.25rem;
+    opacity: 0;
+}
+
+/* Messages from the user are at the right edge. */
+.user-message.copyable > .copy-button {
+    right: auto;
+    left: -2.25rem;
+}
+
+.copyable:hover > .copy-button,
+.copyable > .copy-button:focus-visible {
+    opacity: 1;
+}

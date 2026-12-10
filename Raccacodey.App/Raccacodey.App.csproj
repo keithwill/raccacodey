@@ -9,7 +9,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Markdig" Version="0.42.0" />
     <!-- Not used directly. PhotinoX.Blazor alone brings in a Microsoft.Extensions.Validation
          with a known vulnerability (NU1903), and this version brings in a fixed one. -->
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView" Version="10.0.16" />

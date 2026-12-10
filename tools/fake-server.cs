@@ -11,6 +11,10 @@
 //
 //   markdown   long Markdown, about 18,000 characters in 6 seconds
 //   reason     reasoning for 3 seconds, then an answer
+//   loop       35 calls of list_directory, one per reply, then an answer. Reaches the round trip limit,
+//              and gets to the end after Continue
+//   unknown    a call of a tool that doesn't exist, then an answer that quotes the error
+//   invalid    a call with arguments that aren't valid JSON, then an answer that quotes the error
 //   tool       a call of list_directory with ".", then an answer that quotes its result
 //   error      half a sentence, then an error. The same every time, so trying again fails too
 //   slow       a word every half second, for 20 seconds
@@ -64,14 +68,23 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
     context.Response.ContentType = "text/event-stream";
     var reply = new Reply(context, request.ToJsonString().Length / 4);
 
+    // How many calls have been answered since the last user message.
+    var toolResults = messages.Reverse().TakeWhile(m => (string?)m!["role"] != "user").Count(m => (string?)m!["role"] == "tool");
+
     string name;
     Func<Task> send;
-    if ((string?)last["role"] == "tool")
+    if (Has("loop") && toolResults < 35)
+        (name, send) = ($"loop {toolResults + 1}", () => CallToolAsync(reply, text: null));
+    else if ((string?)last["role"] == "tool")
         (name, send) = ("answer after a tool", () => AnswerAfterToolAsync(reply, TextOf(last)));
     else if (Has("markdown"))
         (name, send) = ("markdown", () => MarkdownAsync(reply));
     else if (Has("reason"))
         (name, send) = ("reason", () => ReasonAsync(reply));
+    else if (Has("unknown"))
+        (name, send) = ("unknown", () => CallToolAsync(reply, tool: "make_coffee", arguments: ["{\"cups\": ", "2}"]));
+    else if (Has("invalid"))
+        (name, send) = ("invalid", () => CallToolAsync(reply, arguments: ["{\"path\": ", "\"src"]));
     else if (Has("tool"))
         (name, send) = ("tool", () => CallToolAsync(reply));
     else if (Has("error"))
@@ -180,17 +193,18 @@ static async Task ReasonAsync(Reply reply)
 }
 
 // The arguments arrive in pieces, as they do from a real server.
-static async Task CallToolAsync(Reply reply)
+static async Task CallToolAsync(
+    Reply reply, string? text = "I will use a tool.", string tool = "list_directory", string[]? arguments = null)
 {
-    await reply.TextAsync("I will look at the folder.", 30);
+    if (text is not null) await reply.TextAsync(text, 30);
     await reply.DeltaAsync(new
     {
         tool_calls = new[]
         {
-            new { index = 0, id = $"call_{Guid.NewGuid():N}", type = "function", function = new { name = "list_directory", arguments = "" } },
+            new { index = 0, id = $"call_{Guid.NewGuid():N}", type = "function", function = new { name = tool, arguments = "" } },
         },
     });
-    foreach (var piece in new[] { "{\"pa", "th\": ", "\".\"}" })
+    foreach (var piece in arguments ?? ["{\"pa", "th\": ", "\".\"}"])
     {
         await Task.Delay(100, reply.Stopped);
         await reply.DeltaAsync(new { tool_calls = new[] { new { index = 0, function = new { arguments = piece } } } });

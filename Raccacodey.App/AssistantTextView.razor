@@ -1,0 +1,28 @@
+<div class="markdown copyable">
+    @* A block at a time, so that the ones that are finished aren't replaced for every token. Otherwise
+       text couldn't be selected, or a link clicked, while the reply arrives. *@
+    @foreach (var block in MarkdownRenderer.ToHtmlBlocks(Item.Text))
+    {
+        @((MarkupString)block)
+    }
+    <CopyButton Text="@Item.Text" />
+</div>
+
+@code {
+    private int _renderedLength = -1;
+    private bool _renderedComplete;
+
+    [Parameter, EditorRequired] public AssistantTextItem Item { get; set; } = null!;
+
+    // The text only ever grows, until it is complete.
+    protected override bool ShouldRender()
+    {
+        if (_renderedComplete) return false;
+        // Before the text, which is final once this is true.
+        _renderedComplete = Item.IsComplete;
+        var length = Item.Text.Length;
+        if (length == _renderedLength) return false;
+        _renderedLength = length;
+        return true;
+    }
+}

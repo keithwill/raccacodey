@@ -1,0 +1,92 @@
+@* One chat. Give it the chat's id as its @key, so that another chat gets a view of its own. *@
+@implements IDisposable
+@inject IJSRuntime JS
+
+<div class="chat">
+    <header>
+        <h1>@Chat.Title</h1>
+        <MudTooltip Text="Server settings">
+            <MudIconButton Icon="@Icons.Material.Outlined.Settings" OnClick="OnServerSettings" aria-label="Server settings" />
+        </MudTooltip>
+    </header>
+
+    <div class="log" @ref="_log">
+        <div class="turns">
+            @foreach (var turn in _turns)
+            {
+                <ChatTurnView @key="turn" Turn="turn" CanContinue="turn == _turnToContinue" OnContinue="Continue" />
+            }
+        </div>
+    </div>
+
+    @if (Chat.SaveError is { } saveError)
+    {
+        <div class="save-error">
+            <MudAlert Severity="Severity.Warning" Dense="true">@saveError</MudAlert>
+        </div>
+    }
+
+    <ChatComposer Chat="Chat" />
+</div>
+
+@code {
+    // About 20 updates a second, which looks smooth. A model can write hundreds of tokens
+    // a second, and rendering for each of them would only take time from the window.
+    private static readonly TimeSpan RenderInterval = TimeSpan.FromMilliseconds(50);
+
+    private ElementReference _log;
+    private IReadOnlyList<ChatTurn> _turns = [];
+    private ChatTurn? _turnToContinue;
+    private int _shownTurns = -1;
+    private int _isRenderPlanned;
+
+    [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
+
+    [Parameter] public EventCallback OnServerSettings { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Chat.Changed += OnChatChanged;
+        ReadChat();
+    }
+
+    // Raised on any thread, for every token.
+    private void OnChatChanged()
+    {
+        if (Interlocked.Exchange(ref _isRenderPlanned, 1) == 0) _ = RenderSoonAsync();
+    }
+
+    private async Task RenderSoonAsync()
+    {
+        await Task.Delay(RenderInterval).ConfigureAwait(false);
+        await InvokeAsync(() =>
+        {
+            // Before reading the chat, so that a later change isn't missed. And only here, so that
+            // renders can't pile up when they are slow.
+            Volatile.Write(ref _isRenderPlanned, 0);
+            ReadChat();
+            StateHasChanged();
+        });
+    }
+
+    private void ReadChat()
+    {
+        var canContinue = Chat.CanContinue;
+        _turns = Chat.Turns;
+        _turnToContinue = canContinue ? _turns[^1] : null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // A message that was just sent is shown even if the user had scrolled up.
+        var hasNewTurn = _turns.Count != _shownTurns;
+        _shownTurns = _turns.Count;
+        await JS.InvokeVoidAsync("raccacodeyChat.follow", _log, hasNewTurn);
+    }
+
+    // Not awaited, because the task ends with the turn.
+    private void Continue() => _ = Chat.ContinueAsync();
+
+    // The chat outlives this component, and goes on without it.
+    public void Dispose() => Chat.Changed -= OnChatChanged;
+}

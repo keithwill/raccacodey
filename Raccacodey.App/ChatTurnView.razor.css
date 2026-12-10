@@ -1,0 +1,63 @@
+.turn {
+    margin-bottom: 1.5rem;
+}
+
+.user-message {
+    width: fit-content;
+    max-width: 80%;
+    margin: 0 0 0.75rem auto;
+    padding: 0.5rem 0.75rem;
+    border-radius: 12px 12px 2px 12px;
+    background: var(--mud-palette-surface);
+    border: 1px solid var(--mud-palette-divider);
+}
+
+.user-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.activity, .stopped {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.25rem 0.5rem;
+    color: var(--mud-palette-text-secondary);
+    font-size: 0.875rem;
+    font-style: italic;
+}
+
+.stopped {
+    padding-left: 0;
+}
+
+.dots {
+    margin-left: -0.3rem;
+}
+
+.dots span {
+    animation: blink 1.4s infinite both;
+}
+
+.dots span:nth-child(2) {
+    animation-delay: 0.2s;
+}
+
+.dots span:nth-child(3) {
+    animation-delay: 0.4s;
+}
+
+@keyframes blink {
+    0%, 80%, 100% { opacity: 0.2; }
+    40% { opacity: 1; }
+}
+
+/* Errors can hold long URLs. */
+.turn ::deep .ending {
+    margin-top: 0.5rem;
+    overflow-wrap: anywhere;
+}
+
+.ending-action {
+    margin-top: 0.5rem;
+}

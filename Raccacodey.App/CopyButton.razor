@@ -1,0 +1,24 @@
+@* Shown while the pointer is over the parent, which needs the class "copyable". *@
+@inject IJSRuntime JS
+
+<MudIconButton Icon="@_icon" Color="@_color" Size="Size.Small" Class="copy-button" OnClick="CopyAsync"
+               title="Copy message" aria-label="Copy message" />
+
+@code {
+    private string _icon = Icons.Material.Outlined.ContentCopy;
+    private Color _color = Color.Default;
+
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+
+    private async Task CopyAsync()
+    {
+        var copied = await JS.InvokeAsync<bool>("raccacodeyChat.copyText", Text);
+        (_icon, _color) = copied
+            ? (Icons.Material.Filled.Check, Color.Success)
+            : (Icons.Material.Filled.Error, Color.Error);
+        StateHasChanged();
+
+        await Task.Delay(1500);
+        (_icon, _color) = (Icons.Material.Outlined.ContentCopy, Color.Default);
+    }
+}

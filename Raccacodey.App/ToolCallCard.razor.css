@@ -1,0 +1,33 @@
+.summary {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--mud-palette-text-secondary);
+}
+
+.failed {
+    flex: none;
+    color: var(--mud-palette-error);
+}
+
+.card ::deep .pending {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 2px;
+}
+
+.label {
+    color: var(--mud-palette-text-secondary);
+}
+
+pre {
+    max-height: 300px;
+    margin: 0.1rem 0 0.5rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.8rem;
+}

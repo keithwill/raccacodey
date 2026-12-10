@@ -1,3 +1,4 @@
+@inject ChatManager Chats
 @inject IDialogService Dialogs
 @inject SettingsStore Settings
 
@@ -6,7 +7,7 @@
 <MudDialogProvider />
 <MudSnackbarProvider />
 
-@if (Settings.Current.Server is not { } server)
+@if (Settings.Current.Server is null)
 {
     <div class="first-run">
         <MudText Typo="Typo.h4">Raccacodey</MudText>
@@ -17,16 +18,15 @@
 }
 else
 {
-    @* Only a placeholder until there is a chat screen. *@
-    <div class="placeholder">
-        <MudText Typo="Typo.h4">Raccacodey</MudText>
-        <MudText>@server.Url</MudText>
-        <MudText>@(server.Model ?? "No model chosen")</MudText>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ShowServerDialogAsync">Server settings</MudButton>
-    </div>
+    <ChatView @key="_chat.Id" Chat="_chat" OnServerSettings="ShowServerDialogAsync" />
 }
 
 @code {
+    private LiveChat _chat = null!;
+
+    // The only chat there is until there is a list of them.
+    protected override void OnInitialized() => _chat = Chats.Create();
+
     private async Task ShowServerDialogAsync()
     {
         // Neither a click beside the dialog nor Escape closes it, so they can't lose what was typed.

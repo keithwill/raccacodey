@@ -1,0 +1,108 @@
+@using System.Text.Encodings.Web
+@using System.Text.Json
+
+<div class="card">
+    <button type="button" class="card-header" aria-expanded="@(_isOpen ? "true" : "false")" @onclick="() => _isOpen = !_isOpen">
+        @switch (Item.State)
+        {
+            case ToolCallState.Pending:
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Info" Class="pending" />
+                break;
+            case ToolCallState.Succeeded:
+                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
+                break;
+            case ToolCallState.Failed:
+                <MudIcon Icon="@Icons.Material.Filled.Error" Color="Color.Error" Size="Size.Small" />
+                break;
+        }
+        <span class="card-title">@_title</span>
+        @if (_summary.Length > 0)
+        {
+            <code class="summary">@_summary</code>
+        }
+        <span class="card-spacer"></span>
+        @if (Item.State == ToolCallState.Failed)
+        {
+            <span class="failed">Failed</span>
+        }
+        <MudIcon Icon="@(_isOpen ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" Size="Size.Small" Class="card-chevron" />
+    </button>
+    @if (_isOpen)
+    {
+        <div class="card-body">
+            @if (_arguments.Length > 0)
+            {
+                <div class="label">Arguments</div>
+                <pre>@_arguments</pre>
+            }
+            @if (Item.Result is { } result)
+            {
+                <div class="label">Result</div>
+                <pre>@result</pre>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    // Keeps quotes and letters such as é readable. Blazor encodes the text for HTML.
+    private static readonly JsonSerializerOptions Indented = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private string _title = "";
+    private string _summary = "";
+    private string _arguments = "";
+    private bool _isOpen;
+    private (ToolCallState State, bool IsOpen)? _rendered;
+
+    [Parameter, EditorRequired] public ToolCallItem Item { get; set; } = null!;
+
+    // Only the state of a call changes, so the rest is worked out once.
+    protected override void OnInitialized()
+    {
+        _title = Item.ToolName switch
+        {
+            "read_file" => "Read",
+            "list_directory" => "List",
+            "find_files" => "Find files",
+            "grep" => "Search",
+            var other => other,
+        };
+
+        _arguments = Item.ArgumentsJson;
+        try
+        {
+            using var document = JsonDocument.Parse(Item.ArgumentsJson);
+            _arguments = JsonSerializer.Serialize(document.RootElement, Indented);
+            if (document.RootElement.ValueKind == JsonValueKind.Object) _summary = Summarize(document.RootElement);
+        }
+        catch (JsonException)
+        {
+            // Shown as the model wrote it.
+        }
+    }
+
+    private static string Summarize(JsonElement arguments)
+    {
+        var pattern = GetText(arguments, "pattern");
+        var path = GetText(arguments, "path");
+        var summary = pattern is null || path is null ? pattern ?? path ?? "" : $"{pattern} in {path}";
+        return summary.ReplaceLineEndings(" ");
+    }
+
+    private static string? GetText(JsonElement arguments, string name) =>
+        arguments.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    protected override bool ShouldRender()
+    {
+        var current = (Item.State, _isOpen);
+        if (current == _rendered) return false;
+        _rendered = current;
+        return true;
+    }
+}

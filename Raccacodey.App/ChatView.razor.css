@@ -1,0 +1,45 @@
+.chat {
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.5rem 0.25rem 1rem;
+    border-bottom: 1px solid var(--mud-palette-divider);
+}
+
+h1 {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 1rem;
+    font-weight: 400;
+}
+
+.log {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+/* The text is as wide as the composer, with room beside it for the copy buttons. */
+.turns {
+    max-width: 59rem;
+    margin: 0 auto;
+    padding: 1rem 2.5rem;
+}
+
+.save-error {
+    flex: none;
+    width: calc(100% - 2rem);
+    max-width: 54rem;
+    margin: 0.5rem auto 0;
+    overflow-wrap: anywhere;
+}

@@ -1,0 +1,82 @@
+<div class="turn">
+    <div class="user-message copyable">
+        <div class="user-text">@Turn.UserMessage</div>
+        <CopyButton Text="@Turn.UserMessage" />
+    </div>
+
+    @foreach (var item in Turn.Items)
+    {
+        @switch (item)
+        {
+            case AssistantTextItem text:
+                <AssistantTextView @key="item" Item="text" />
+                break;
+            case ReasoningItem reasoning:
+                <ReasoningCard @key="item" Item="reasoning" />
+                break;
+            case ToolCallItem call:
+                <ToolCallCard @key="item" Item="call" />
+                break;
+        }
+    }
+
+    @switch (Turn.Status)
+    {
+        case TurnStatus.Running when Turn.Activity != TurnActivity.Idle:
+            <div class="activity" role="status">
+                <MudIcon Size="Size.Small"
+                         Icon="@(Turn.Activity == TurnActivity.RunningTools ? Icons.Material.Filled.Build : Icons.Material.Filled.Lightbulb)" />
+                <span>@(Turn.Activity == TurnActivity.RunningTools ? "Using tools" : "Thinking")</span>
+                <span class="dots"><span>.</span><span>.</span><span>.</span></span>
+            </div>
+            break;
+
+        case TurnStatus.Stopped:
+            <div class="stopped">Stopped.</div>
+            break;
+
+        case TurnStatus.RoundTripLimitReached:
+            <MudAlert Severity="Severity.Info" Class="ending">
+                Paused, because the model went on using tools for a long time without finishing its reply.
+                @if (CanContinue)
+                {
+                    <div class="ending-action">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="OnContinue">Continue</MudButton>
+                    </div>
+                }
+            </MudAlert>
+            break;
+
+        case TurnStatus.Failed:
+            <MudAlert Severity="Severity.Error" Class="ending">
+                @Turn.Error
+                @if (CanContinue)
+                {
+                    <div class="ending-action">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="OnContinue">Try again</MudButton>
+                    </div>
+                }
+            </MudAlert>
+            break;
+    }
+</div>
+
+@code {
+    private (TurnStatus Status, string? Error, int Items, bool CanContinue)? _rendered;
+
+    [Parameter, EditorRequired] public ChatTurn Turn { get; set; } = null!;
+
+    /// <summary>Whether to offer to carry on with this turn. Only the last one can be.</summary>
+    [Parameter] public bool CanContinue { get; set; }
+
+    [Parameter] public EventCallback OnContinue { get; set; }
+
+    // The chat renders many times a second while a reply arrives, and earlier turns don't change.
+    protected override bool ShouldRender()
+    {
+        var current = (Turn.Status, Turn.Error, Turn.Items.Count, CanContinue);
+        if (current.Status != TurnStatus.Running && current == _rendered) return false;
+        _rendered = current;
+        return true;
+    }
+}

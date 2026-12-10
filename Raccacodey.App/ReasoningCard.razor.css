@@ -1,0 +1,6 @@
+.reasoning-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--mud-palette-text-secondary);
+    font-style: italic;
+}

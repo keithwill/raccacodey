@@ -1,0 +1,34 @@
+<div class="card">
+    <button type="button" class="card-header" aria-expanded="@(IsOpen ? "true" : "false")" @onclick="() => _userOpened = !IsOpen">
+        <MudIcon Icon="@Icons.Material.Filled.Lightbulb" Size="Size.Small" />
+        <span class="card-title">@(Item.IsComplete ? "Reasoning" : "Reasoning…")</span>
+        <span class="card-spacer"></span>
+        <MudIcon Icon="@(IsOpen ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" Size="Size.Small" Class="card-chevron" />
+    </button>
+    @if (IsOpen)
+    {
+        <div class="card-body reasoning-text">@Item.Text</div>
+    }
+</div>
+
+@code {
+    private (int Length, bool IsComplete, bool IsOpen)? _rendered;
+
+    // What the user chose. Until then it is open while the text arrives.
+    private bool? _userOpened;
+
+    [Parameter, EditorRequired] public ReasoningItem Item { get; set; } = null!;
+
+    private bool IsOpen => _userOpened ?? !Item.IsComplete;
+
+    protected override bool ShouldRender()
+    {
+        var isComplete = Item.IsComplete;
+        // Once complete, the length doesn't change, and getting it copies the text.
+        var length = isComplete && _rendered is { IsComplete: true } last ? last.Length : Item.Text.Length;
+        var current = (length, isComplete, IsOpen);
+        if (current == _rendered) return false;
+        _rendered = current;
+        return true;
+    }
+}
