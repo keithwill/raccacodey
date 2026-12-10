@@ -259,7 +259,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Add the chat list, New chat, Rename, Delete and the folder button.
   - Done when a chat reopened after a restart shows the same content and can be continued, a chat left running finishes while another is on screen, and a chosen folder is where `list_directory` with `.` looks.
 
-- [ ] **12. Publish and document**
+- [x] **12. Publish and document** (7fcaf61)
   - Publish for `win-x64`, `linux-x64` and `osx-arm64` with `dotnet publish Raccacodey.App -c Release -r <rid> --self-contained -o <folder outside the repository>`.
   - Run the Windows publish from its folder and repeat the checks of steps 9 to 11.
   - Write `README.md`: what it does, requirements, how to publish, and that Linux and macOS are untested.
