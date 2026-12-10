@@ -59,22 +59,44 @@ internal static class Program
             builder.RootComponents.Add<AlreadyRunning>("#app");
         }
 
-        builder.ConfigureMainWindow(window => window
-            .SetTitle("Raccacodey")
-            .SetSize(1200, 800)
-            .SetMinSize(720, 480)
-            // Copies that share a data folder share this too. WebView2 allows that while both start it
-            // with the same options.
-            .SetUserDataFolder(paths.WebViewFolder)
-            .SetDevToolsEnabled(IsDebug)
-            // Off in Release so F5 can't reload the app.
-            .SetBrowserAcceleratorKeysEnabled(IsDebug));
+        builder.ConfigureMainWindow(window =>
+        {
+            window
+                .SetTitle("Raccacodey")
+                .SetSize(1200, 800)
+                .SetMinSize(720, 480)
+                // Copies that share a data folder share this too. WebView2 allows that while both start it
+                // with the same options.
+                .SetUserDataFolder(paths.WebViewFolder)
+                .SetDevToolsEnabled(IsDebug)
+                // Off in Release so F5 can't reload the app. AppRoot does the same for the right-click menu.
+                .SetBrowserAcceleratorKeysEnabled(IsDebug);
+
+            // The monitor isn't known before the window exists. Only Windows has been tried.
+            if (OperatingSystem.IsWindows())
+                window.Created += (_, _) => FitToScreen(window);
+        });
 
         using var app = builder.Build();
         mainWindow = app.MainWindow;
         app.MainBlazorWindow.UrlLoading += OnUrlLoading;
 
         return app.Run();
+    }
+
+    // PhotinoX centers the window even when it is taller than the screen, which puts the title bar out
+    // of reach.
+    private static void FitToScreen(PhotinoWindow window)
+    {
+        // The work area is in pixels, and the window's size isn't.
+        var monitor = window.MainMonitor;
+        var width = (int)(monitor.WorkArea.Width / monitor.Scale);
+        var height = (int)(monitor.WorkArea.Height / monitor.Scale);
+
+        var size = window.Size;
+        if (size.Width <= width && size.Height <= height) return;
+
+        window.SetSize(Math.Min(size.Width, width), Math.Min(size.Height, height)).Center();
     }
 
     // Links to a new window (target="_blank", window.open) don't come through here. PhotinoX always

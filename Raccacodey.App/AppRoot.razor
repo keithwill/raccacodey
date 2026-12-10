@@ -1,5 +1,6 @@
 @inject ChatManager Chats
 @inject IDialogService Dialogs
+@inject IJSRuntime JS
 @inject SettingsStore Settings
 
 <MudThemeProvider IsDarkMode="true" />
@@ -29,6 +30,13 @@ else
     private LiveChat _chat = null!;
 
     protected override void OnInitialized() => _chat = Chats.Create();
+
+#if !DEBUG
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await JS.InvokeVoidAsync("raccacodeyMenu.removePageMenu");
+    }
+#endif
 
     private async Task ShowServerDialogAsync()
     {
