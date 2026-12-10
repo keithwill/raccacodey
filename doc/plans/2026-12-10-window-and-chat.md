@@ -250,7 +250,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Add `tools/fake-server.cs`, a single-file ASP.NET app that answers `/v1/models`, `/props` and `/v1/chat/completions`. It streams scripted replies, chosen by words in the message: plain text, long Markdown, reasoning, a tool call, an error partway, and a slow reply. Later UI checks use it, so they don't depend on a real model.
   - Done when, against the fake server, a URL without `/v1` connects and lists models, a wrong port gives the "can't reach" message, and a restart goes past the first-run screen.
 
-- [ ] **10. Chat screen**
+- [x] **10. Chat screen** (f9e9fd1)
   - Add the message list, turn view, reasoning and tool cards, copy button, composer, Stop, Continue, Try again, context badge and `MarkdownRenderer`. Copy the scrolling parts of `chat-scroll.js`.
   - `Yamca.Web.Tests` has no `MarkdownRenderer` tests. Put the renderer in `Raccacodey.Agent`, with the `Markdig` reference, so image and link handling can be tested.
   - Done when every scripted reply of the fake server shows correctly, the window stays responsive during a long one, and scrolling up during a reply isn't undone.
