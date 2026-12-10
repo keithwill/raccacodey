@@ -214,7 +214,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Include `doc/design.md` and this plan in the commit.
   - Done when `dotnet build` and `dotnet test` succeed.
 
-- [ ] **2. The window**
+- [x] **2. The window** (10939f4)
   - Add `Program.cs` with the window settings, WebView2 installation, the exception message box and `UrlLoading`. Add `wwwroot/index.html`, `app.css`, `_Imports.razor` and a placeholder `AppRoot.razor` with the MudBlazor providers.
   - `index.html` links `_content/MudBlazor/MudBlazor.min.css`, `app.css` and `Raccacodey.styles.css`, and loads `MudBlazor.min.js` and `_framework/blazor.webview.js`.
   - Done when the window opens, a MudBlazor button opens a dialog, closing the window ends the process, and an `https` link opens the browser.
