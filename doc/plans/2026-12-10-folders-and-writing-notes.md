@@ -16,3 +16,11 @@ What each step of the [plan](2026-12-10-folders-and-writing.md) learned that lat
 - **Notes**: call the private `AddNote(text)` while holding `_gate`, then save. It does nothing before the first message, and `TakeNotes` adds the `[Note: ...]`. Several notes get a line each, with a blank line before the message. `AddFolder` always adds a note, so step 6 needs a way to add a folder without one. The note for a removed folder says that writing there now needs the user's permission, and not that it is forbidden, so that the model still tries and the user is asked.
 - **When notes are taken**: when the message is sent, together with the folders for the system prompt. A folder added after that, also during the first turn, goes in the next message. Sent notes leave `session.json` only once `chat.json` has been written, so a crash between the two files can send them twice but never loses them.
 - The scratch folder is now created for every chat, after the first save of a turn. Tests are in `ChatFoldersTests.cs`.
+
+## Step 3: The folder menu
+
+- **Files**: `FolderMenu.razor` is the button and its menu, and `FileManager.Open(folder)` opens a folder and returns an error or null. `FolderMenu` is rendered with `ChatView`, so it doesn't subscribe to the chat.
+- **The menu is an HTML popover, not a `MudMenu`**, where Tab closes the menu and so can't reach the buttons in a row. A popover is drawn above everything else in the page, also above MudBlazor's messages and dialogs, so errors are shown inside the menu. Only WebView2 has been tried.
+- **Explorer takes a comma outside quotes for the end of the path** and opens the documents folder. `ArgumentList` only adds quotes when there is a space, so on Windows the path is always put in quotes. A folder that is gone gives an error, because Explorer would open the documents folder for that too.
+- **Decision**: a chat that started without a folder says "Choose folder", and "Scratch folder +1" once one has been added. The menu marks the scratch folder as its working folder.
+- **Repeating the checks**: the buttons in the menu have an `aria-label` such as "Open Assets in the file manager" or "Remove Assets from this chat". The way to drive the folder dialog from step 11 of the previous plan still works. `Shell.Application` lists the open Explorer windows with their paths, and `Quit()` closes one.

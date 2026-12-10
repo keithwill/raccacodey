@@ -226,7 +226,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Replace `SetFolder` with `AddFolder`, `RemoveFolder`, `AddedFolders` and `ScratchFolder`. Add the notes, the new properties of `session.json` and the new lines of `SystemPrompt`. Change `ChatView` only as far as needed to build.
   - Test: which folder is the working folder before and after the first message, a chat that started without one, a session file from step 1, notes being sent once and surviving a restart, and the title and the shown message not having them.
 
-- [ ] **3. The folder menu**
+- [x] **3. The folder menu** (749a51c)
   - Add the menu with adding, removing and opening, in a component of its own. Extend `FolderDialog.cs`, or add a service beside it, for opening a folder.
   - Done when, in the running app, folders can be added and removed before and after the first message, survive a restart, and open in File Explorer, including one with spaces and a comma in its name.
 
