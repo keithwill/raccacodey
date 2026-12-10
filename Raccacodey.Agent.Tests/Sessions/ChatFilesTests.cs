@@ -167,6 +167,29 @@ public class ChatFilesTests
     }
 
     [Test]
+    public async Task StopDuringAWrite_LeavesAWholeFileAndAFinishedChange()
+    {
+        var path = _work.WriteFile("a.txt", "old");
+        var arguments = JsonSerializer.SerializeToElement(new { path = "a.txt", content = "new" });
+        _chats.Tool.Responder = token =>
+            new WriteFileTool().ExecuteAsync(arguments, _chats.Tool.Invocations[^1].Context, token);
+        _chats.Llm.EnqueueToolCall("c1", "read_file", "{}").EnqueueText("never asked for");
+        // Raised between the copy and the write.
+        _chat.Changed += () =>
+        {
+            if (_chat.Turns is [.., { Status: TurnStatus.Running }] && Changes(_chat) is [{ IsFinished: false }]) _chat.Stop();
+        };
+
+        await _chat.SendAsync("hi");
+
+        Assert.That(_chat.Turns[^1].Status, Is.EqualTo(TurnStatus.Stopped));
+        Assert.That(File.ReadAllText(path), Is.EqualTo("new"));
+        Assert.That(Changes(_chat).Single()!.IsFinished, Is.True);
+        Assert.That(ReadCopy(Changes(_chat).Single()), Is.EqualTo("old"));
+        Assert.That(_chats.Llm.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
     [Repeat(10)]
     public async Task TwoChatsThatChangeOneFile_TakeTurns()
     {

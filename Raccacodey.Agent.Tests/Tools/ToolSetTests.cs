@@ -6,7 +6,10 @@ namespace Raccacodey.Agent.Tests.Tools;
 public class ToolSetTests
 {
     private static readonly ITool[] All =
-        [new ReadFileTool(), new ListDirectoryTool(), new FindFilesTool(), new GrepTool()];
+    [
+        new ReadFileTool(), new ListDirectoryTool(), new FindFilesTool(), new GrepTool(),
+        new WriteFileTool(), new EditFileTool(), new DeleteFileTool(),
+    ];
 
     [Test]
     public void FindsToolsByName()
@@ -16,9 +19,12 @@ public class ToolSetTests
         Assert.Multiple(() =>
         {
             Assert.That(tools.Get("grep"), Is.SameAs(All[3]));
-            Assert.That(tools.Get("write_file"), Is.Null);
+            Assert.That(tools.Get("run_command"), Is.Null);
             Assert.That(tools.Definitions.Select(tool => tool.Name),
-                Is.EqualTo(new[] { "read_file", "list_directory", "find_files", "grep" }));
+                Is.EqualTo(new[]
+                {
+                    "read_file", "list_directory", "find_files", "grep", "write_file", "edit_file", "delete_file",
+                }));
         });
     }
 
@@ -37,7 +43,7 @@ public class ToolSetTests
             using var schema = JsonDocument.Parse(tool.ParametersJsonSchema);
             Assert.That(schema.RootElement.GetProperty("type").GetString(), Is.EqualTo("object"));
 
-            foreach (var word in new[] { "workspace", "edit_file", "write_file", "delete_file", "lookup_tool", "call_tool" })
+            foreach (var word in new[] { "workspace", "lookup_tool", "call_tool" })
                 Assert.That(tool.Description + tool.ParametersJsonSchema, Does.Not.Contain(word), tool.Name);
         }
     }

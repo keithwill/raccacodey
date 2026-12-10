@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Tests.Storage;
 using Raccacodey.Agent.Tools;
 
@@ -13,6 +14,9 @@ public abstract class ToolTests
     private protected string OuterFolder => _outer.Path;
 
     private protected string WorkingFolder { get; private set; } = null!;
+
+    /// <summary>What the tools change files with.</summary>
+    private protected virtual IFileChanger Files { get; } = new NoFileChanger();
 
     [SetUp]
     public void CreateFolders()
@@ -32,7 +36,7 @@ public abstract class ToolTests
     private protected Task<ToolResult> RunAsync(
         ITool tool, object arguments, CancellationToken cancellationToken = default) =>
         tool.ExecuteAsync(
-            JsonSerializer.SerializeToElement(arguments), new ToolContext(WorkingFolder, new NoFileChanger()), cancellationToken);
+            JsonSerializer.SerializeToElement(arguments), new ToolContext(WorkingFolder, Files), cancellationToken);
 
     private protected static string Slashes(string path) => path.Replace(Path.DirectorySeparatorChar, '/');
 

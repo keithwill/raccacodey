@@ -11,6 +11,10 @@ internal static class FileProbe
             bufferSize: BinaryProbeBytes, useAsync: true);
         var buffer = new byte[BinaryProbeBytes];
         var read = await file.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-        return buffer.AsSpan(0, read).Contains((byte)0);
+        return IsLikelyBinary(buffer.AsSpan(0, read));
     }
+
+    /// <summary>The same for the content of a file.</summary>
+    public static bool IsLikelyBinary(ReadOnlySpan<byte> content) =>
+        content[..Math.Min(content.Length, BinaryProbeBytes)].Contains((byte)0);
 }

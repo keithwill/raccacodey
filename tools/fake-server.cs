@@ -16,9 +16,16 @@
 //   unknown    a call of a tool that doesn't exist, then an answer that quotes the error
 //   invalid    a call with arguments that aren't valid JSON, then an answer that quotes the error
 //   tool       a call of list_directory with ".", then an answer that quotes its result
+//   write      a call of write_file that writes notes.txt, with new content each time
+//   edit       a call of edit_file that changes a line of that notes.txt, as often as you like
+//   delete     a call of delete_file that deletes notes.txt
+//   outside    a call of write_file for raccacodey-fake/notes.txt in the temporary folder, which is
+//              outside the chat's folders. Each of these four ends with an answer that quotes the result
 //   error      half a sentence, then an error. The same every time, so trying again fails too
 //   slow       a word every half second, for 20 seconds
 //   (none)     a short plain reply that quotes the message
+//
+// Words in the notes that the app puts before a message don't count.
 
 using System.Text;
 using System.Text.Json;
@@ -68,6 +75,9 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
     context.Response.ContentType = "text/event-stream";
     var reply = new Reply(context, request.ToJsonString().Length / 4);
 
+    // A note about an added folder says "write", and a folder can have any name.
+    var typedText = string.Join('\n', userText.Split('\n').SkipWhile(line => line.StartsWith("[Note: ", StringComparison.Ordinal)));
+
     // How many calls have been answered since the last user message.
     var toolResults = messages.Reverse().TakeWhile(m => (string?)m!["role"] != "user").Count(m => (string?)m!["role"] == "tool");
 
@@ -87,6 +97,15 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
         (name, send) = ("invalid", () => CallToolAsync(reply, arguments: ["{\"path\": ", "\"src"]));
     else if (Has("tool"))
         (name, send) = ("tool", () => CallToolAsync(reply));
+    else if (Has("write"))
+        (name, send) = ("write", () => CallToolAsync(reply, tool: "write_file", arguments: WriteArguments("notes.txt")));
+    else if (Has("edit"))
+        (name, send) = ("edit", () => CallToolAsync(reply, tool: "edit_file", arguments: EditArguments("notes.txt")));
+    else if (Has("delete"))
+        (name, send) = ("delete", () => CallToolAsync(reply, tool: "delete_file", arguments: InPieces(new { path = "notes.txt" })));
+    else if (Has("outside"))
+        (name, send) = ("outside", () => CallToolAsync(reply, tool: "write_file", arguments: WriteArguments(
+            Path.Combine(Path.GetTempPath(), "raccacodey-fake", "notes.txt").Replace('\\', '/'))));
     else if (Has("error"))
         (name, send) = ("error", () => FailAsync(reply));
     else if (Has("slow"))
@@ -104,7 +123,7 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
         Log($"Reply: {name}. The client stopped it.");
     }
 
-    bool Has(string word) => userText.Contains(word, StringComparison.OrdinalIgnoreCase);
+    bool Has(string word) => typedText.Contains(word, StringComparison.OrdinalIgnoreCase);
 });
 
 await app.StartAsync();
@@ -211,6 +230,28 @@ static async Task CallToolAsync(
     }
     await reply.EndAsync("tool_calls");
 }
+
+static string[] WriteArguments(string path) => InPieces(new
+{
+    path,
+    content = $"""
+        # Notes
+
+        Written: {DateTime.Now:HH:mm:ss.fff}
+        Edited: never
+
+        - A line that stays the same
+        - Another one
+
+        """.ReplaceLineEndings("\n"),
+});
+
+// The old text is still there afterwards, so that the same file can be edited again.
+static string[] EditArguments(string path) =>
+    InPieces(new { path, old_string = "Edited:", new_string = $"Edited: {DateTime.Now:HH:mm:ss.fff}," });
+
+static string[] InPieces(object arguments) =>
+    [.. JsonSerializer.Serialize(arguments).Chunk(40).Select(piece => new string(piece))];
 
 static async Task AnswerAfterToolAsync(Reply reply, string result)
 {
