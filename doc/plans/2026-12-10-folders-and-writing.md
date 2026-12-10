@@ -234,7 +234,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Add `AppPaths.BackupsFolder`, `IFileChanger`, `FileTarget` and `FileChange`, with the saved form. `LiveChat` provides the `IFileChanger` and puts the change on the card. Until step 6, a path that would need asking is an error.
   - Test: an exact copy of a binary file, a file that didn't exist, a copy that can't be made leaving the file alone, a write that fails, a read-only file, two changes of one file in a turn, no copy in the scratch folder, two chats changing one file at once, a chat loaded after the app ended between the copy and the write, and deleting a chat that has copies.
 
-- [ ] **5. Write tools**
+- [x] **5. Write tools** (2a5de70)
   - Add `write_file`, `edit_file` and `delete_file`, register them in `Program.cs`, and add their card titles. Copy yamca's tests, apart from the ones about its sandbox.
   - Test: a byte order mark, CRLF, mixed line endings, a Latin-1 file, writing the same content, `delete_file` on a junction, and Stop during a write.
   - Add words to `tools/fake-server.cs`: `write` (writes `notes.txt` with new content each time), `edit` (changes a line of it), `delete` (deletes it) and `outside` (writes to `raccacodey-fake` in the temporary folder). List them in its top comment.
