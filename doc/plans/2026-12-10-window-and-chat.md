@@ -245,7 +245,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Copy `ChatTurn` and `ChatTurnApplier`. Add the saved forms, `ChatStore`, `LiveChat` and `ChatManager`.
   - Test: a chat surviving a save and load with reasoning and failed tool calls, resuming a loaded chat, the interrupted turn, an unreadable session, titles, two chats running at once, deleting a running chat without its folder coming back, and `StopAllAsync` saving partial replies.
 
-- [ ] **9. Server form**
+- [x] **9. Server form** (19f8e2a)
   - Add the form with its Connect button, model field and messages, as the first-run screen and as a dialog.
   - Add `tools/fake-server.cs`, a single-file ASP.NET app that answers `/v1/models`, `/props` and `/v1/chat/completions`. It streams scripted replies, chosen by words in the message: plain text, long Markdown, reasoning, a tool call, an error partway, and a slow reply. Later UI checks use it, so they don't depend on a real model.
   - Done when, against the fake server, a URL without `/v1` connects and lists models, a wrong port gives the "can't reach" message, and a restart goes past the first-run screen.
