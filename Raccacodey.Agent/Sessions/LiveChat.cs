@@ -304,8 +304,11 @@ public sealed class LiveChat
             Directory.CreateDirectory(ScratchFolder);
             var server = _dependencies.GetServer()
                 ?? throw new InvalidOperationException("There is no server to send this to. Add one in the server settings.");
+            var files = new FileChanger(
+                ScratchFolder, _dependencies.Store.DataFolder, _dependencies.Store.GetBackupsFolder(Id),
+                GetFolders, change => RecordChange(turn, change), _dependencies.FileGate);
             var loop = new AgentLoop(
-                _session, _dependencies.CreateClient(server), _dependencies.Tools, new ToolContext(workingFolder));
+                _session, _dependencies.CreateClient(server), _dependencies.Tools, new ToolContext(workingFolder, files));
             _ = FindContextSizeAsync(server);
 
             await foreach (var ev in loop.ContinueTurnAsync(cancellationToken).ConfigureAwait(false))
@@ -333,6 +336,26 @@ public sealed class LiveChat
         // Only now, because the next run changes the messages that were being saved.
         lock (_gate) _isRunning = false;
         RaiseListItemChanged();
+    }
+
+    /// <summary>All folders the chat can write in, apart from the scratch folder.</summary>
+    private IReadOnlyList<string> GetFolders()
+    {
+        lock (_gate) return _folder is null ? [.. _addedFolders] : [_folder, .. _addedFolders];
+    }
+
+    /// <summary>Puts a change on the card of the tool that is running, or takes it off for null, and saves
+    /// the chat. Only called by the tool, while the run waits for it.</summary>
+    private void RecordChange(ChatTurn turn, FileChange? change)
+    {
+        // Nothing is added to the turn while a tool runs.
+        var call = (ToolCallItem)turn.LastItem!;
+        if (change is { IsFinished: false } && call.Change is not null)
+            throw new InvalidOperationException("A tool call can't change files twice.");
+
+        call.Change = change;
+        Save(includingChat: true);
+        Changed?.Invoke();
     }
 
     /// <summary>Asks the server for its context size, unless it has already said.</summary>

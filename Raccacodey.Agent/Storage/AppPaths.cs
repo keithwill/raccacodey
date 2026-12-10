@@ -41,6 +41,10 @@ public sealed class AppPaths
     /// <summary>The working folder of a chat for which the user hasn't chosen one.</summary>
     public string ScratchFolder(Guid id) => Path.Combine(SessionFolder(id), "scratch");
 
+    /// <summary>Copies of the files a chat has changed, as they were before. Apart from the scratch
+    /// folder, because the chat's tools can write there.</summary>
+    public string BackupsFolder(Guid id) => Path.Combine(SessionFolder(id), "backups");
+
     /// <summary>
     /// Uses the folder named by <see cref="DataFolderVariable"/>, or the user's local app data
     /// folder when it is missing or blank.

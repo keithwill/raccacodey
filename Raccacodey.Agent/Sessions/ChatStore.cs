@@ -31,7 +31,11 @@ public sealed class ChatStore
         _paths = paths;
     }
 
+    internal string DataFolder => _paths.Root;
+
     internal string GetScratchFolder(Guid id) => _paths.ScratchFolder(id);
+
+    internal string GetBackupsFolder(Guid id) => _paths.BackupsFolder(id);
 
     /// <summary>Every saved chat that can be read, in no particular order. The others stay on
     /// disk.</summary>

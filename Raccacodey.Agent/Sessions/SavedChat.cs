@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Raccacodey.Agent.Chat;
+using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
 
 namespace Raccacodey.Agent.Sessions;
@@ -82,7 +83,8 @@ internal abstract record SavedTurnItem
     {
         AssistantTextItem text => new SavedText(text.Text),
         ReasoningItem reasoning => new SavedReasoning(reasoning.Text),
-        ToolCallItem call => new SavedToolCall(call.CallId, call.ToolName, call.ArgumentsJson, call.State, call.Result),
+        ToolCallItem call => new SavedToolCall(
+            call.CallId, call.ToolName, call.ArgumentsJson, call.State, call.Result, call.Change),
         _ => throw new ArgumentException($"There is no saved form of {item.GetType().Name}.", nameof(item)),
     };
 
@@ -100,11 +102,16 @@ internal sealed record SavedReasoning(string Text) : SavedTurnItem
 }
 
 internal sealed record SavedToolCall(
-    string CallId, string ToolName, string ArgumentsJson, ToolCallState State, string? Result = null) : SavedTurnItem
+    string CallId,
+    string ToolName,
+    string ArgumentsJson,
+    ToolCallState State,
+    string? Result = null,
+    FileChange? Change = null) : SavedTurnItem
 {
     public override ChatTurnItem ToItem()
     {
-        var call = new ToolCallItem(CallId, ToolName, ArgumentsJson);
+        var call = new ToolCallItem(CallId, ToolName, ArgumentsJson) { Change = Change };
         if (State != ToolCallState.Pending) call.Finish(State == ToolCallState.Failed, Result);
         return call;
     }

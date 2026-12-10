@@ -11,4 +11,8 @@ internal sealed record ChatDependencies(
     ToolSet Tools,
     Func<ServerSettings?> GetServer,
     Func<ServerSettings, IChatCompletionClient> CreateClient,
-    Func<ServerSettings, Task<int?>> GetContextSize);
+    Func<ServerSettings, Task<int?>> GetContextSize)
+{
+    /// <summary>Held by the chat that is changing a file, so that no two do at once.</summary>
+    public SemaphoreSlim FileGate { get; } = new(1, 1);
+}

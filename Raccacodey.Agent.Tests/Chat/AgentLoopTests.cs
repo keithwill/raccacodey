@@ -1,12 +1,13 @@
 using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Tests.Tools;
 using Raccacodey.Agent.Tools;
 
 namespace Raccacodey.Agent.Tests.Chat;
 
 public class AgentLoopTests
 {
-    private static readonly ToolContext Context = new(Path.GetTempPath());
+    private static readonly ToolContext Context = new(Path.GetTempPath(), new NoFileChanger());
 
     private ChatSession _session = null!;
     private FakeChatCompletionClient _llm = null!;

@@ -1,5 +1,6 @@
 using System.Text;
 using Raccacodey.Agent.Chat;
+using Raccacodey.Agent.Files;
 
 namespace Raccacodey.Agent.Sessions;
 
@@ -181,6 +182,10 @@ public sealed class ToolCallItem(string callId, string toolName, string argument
 
     /// <summary>What the model got back. Null while the call is pending.</summary>
     public string? Result { get; private set; }
+
+    /// <summary>What the call did to a file. Null if it changed none, or only one in the scratch
+    /// folder.</summary>
+    public FileChange? Change { get; internal set; }
 
     internal void Finish(bool isError, string? result)
     {
