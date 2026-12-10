@@ -237,7 +237,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Copy the `read_file` and `list_directory` tests. Write new ones for `find_files`, `grep`, paths, output limits and quoted numbers.
   - Test that a search ends when a folder links to its own parent. Use a junction on Windows, since creating a symbolic link there needs extra rights.
 
-- [ ] **7. Agent loop**
+- [x] **7. Agent loop** (3b3f596)
   - Add `ChatSession`, `ChatStreamEvent`, `AgentLoop` and `SystemPrompt`, with `FakeChatCompletionClient` and the yamca tests that still apply.
   - Add tests for stopping during a reply, stopping during a tool call and then sending again, a server failure partway through, cards for unknown tools and invalid JSON, and `AGENTS.md` being present, missing and too long.
 
