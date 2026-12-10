@@ -1,32 +1,11 @@
 @* One chat. Give it the chat's id as its @key, so that another chat gets a view of its own. *@
 @implements IDisposable
-@inject FolderDialog FolderDialog
 @inject IJSRuntime JS
 
 <div class="chat">
     <header>
         <h1>@Chat.Title</h1>
-        <MudTooltip>
-            <ChildContent>
-                <MudButton StartIcon="@Icons.Material.Outlined.Folder" OnClick="ChooseFolderAsync" Disabled="Chat.HasStarted">
-                    <span class="folder-name">@FolderName</span>
-                </MudButton>
-            </ChildContent>
-            <TooltipContent>
-                @if (Chat.Folder is { } folder)
-                {
-                    <div class="folder-path">@folder</div>
-                }
-                @if (Chat.HasStarted)
-                {
-                    <div>To use another folder, start a new chat.</div>
-                }
-                else if (Chat.Folder is null)
-                {
-                    <div>Choose the folder to work in</div>
-                }
-            </TooltipContent>
-        </MudTooltip>
+        <FolderMenu Chat="Chat" />
         <MudTooltip Text="Server settings">
             <MudIconButton Icon="@Icons.Material.Outlined.Settings" OnClick="OnServerSettings" aria-label="Server settings" />
         </MudTooltip>
@@ -61,19 +40,10 @@
     private ChatTurn? _turnToContinue;
     private int _shownTurns = -1;
     private int _isRenderPlanned;
-    private bool _isChoosingFolder;
 
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
 
     [Parameter] public EventCallback OnServerSettings { get; set; }
-
-    private string FolderName => Chat.Folder switch
-    {
-        null => "Choose folder",
-        // A drive has no name.
-        var folder when Path.GetFileName(folder) is { Length: > 0 } name => name,
-        var folder => folder,
-    };
 
     protected override void OnInitialized()
     {
@@ -113,26 +83,6 @@
         var hasNewTurn = _turns.Count != _shownTurns;
         _shownTurns = _turns.Count;
         await JS.InvokeVoidAsync("raccacodeyChat.follow", _log, hasNewTurn);
-    }
-
-    private async Task ChooseFolderAsync()
-    {
-        // A double click would show the dialog twice.
-        if (_isChoosingFolder) return;
-        _isChoosingFolder = true;
-        try
-        {
-            // A message can have been sent in the meantime, and then the folder can't change.
-            if (await FolderDialog.ShowAsync(Chat.Folder) is { } folder && !Chat.HasStarted)
-            {
-                if (Chat.Folder is { } current) Chat.RemoveFolder(current);
-                Chat.AddFolder(folder);
-            }
-        }
-        finally
-        {
-            _isChoosingFolder = false;
-        }
     }
 
     // Not awaited, because the task ends with the turn.

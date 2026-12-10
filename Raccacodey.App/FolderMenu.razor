@@ -1,0 +1,94 @@
+@* The button with the working folder's name, and its menu of the chat's folders. It is rendered again
+   whenever ChatView is, so it doesn't listen to the chat itself. *@
+@inject FolderDialog FolderDialog
+
+@* The browser's own popover and not a MudMenu, where Tab closes the menu, so that the keyboard can't
+   get to the buttons of a folder. *@
+<MudButton StartIcon="@Icons.Material.Outlined.Folder" EndIcon="@Icons.Material.Filled.ArrowDropDown" popovertarget="folder-menu">
+    <span class="button-name">@ButtonName</span>
+    @if (Chat.AddedFolders is { Count: > 0 } others)
+    {
+        <span class="others">+@others.Count</span>
+    }
+</MudButton>
+
+<div id="folder-menu" class="menu" popover="auto" role="group" aria-label="Folders of this chat"
+     @ontoggle="() => _openError = null">
+    @if (Chat.Folder is { } workingFolder)
+    {
+        @Row(GetName(workingFolder), "Working folder", workingFolder, canOpen: true, canRemove: !Chat.HasStarted)
+    }
+    @foreach (var folder in Chat.AddedFolders)
+    {
+        @Row(GetName(folder), null, folder, canOpen: true, canRemove: true)
+    }
+    @Row("Scratch folder", Chat.Folder is null ? "Working folder" : "For temporary files", Chat.ScratchFolder,
+        canOpen: Directory.Exists(Chat.ScratchFolder), canRemove: false)
+    @* A message at the top right would be behind the menu. *@
+    @if (_openError is not null)
+    {
+        <div class="error">
+            <MudAlert Severity="Severity.Error" Dense="true">@_openError</MudAlert>
+        </div>
+    }
+    <MudButton StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync" FullWidth="true" Class="mt-1">
+        <span class="button-name">Add folder</span>
+    </MudButton>
+</div>
+
+@code {
+    private bool _isChoosingFolder;
+    private string? _openError;
+
+    [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
+
+    private string ButtonName => Chat switch
+    {
+        { Folder: { } folder } => GetName(folder),
+        // It started without a folder, so the ones added later are beside the scratch folder.
+        { HasStarted: true, AddedFolders.Count: > 0 } => "Scratch folder",
+        _ => "Choose folder",
+    };
+
+    private RenderFragment Row(string name, string? use, string path, bool canOpen, bool canRemove) =>
+        @<div @key="path" class="row">
+            <div class="text">
+                <div class="name">@name@if (use is not null) {<span class="use">@use</span>}</div>
+                <div class="path">@path</div>
+            </div>
+            <MudIconButton Icon="@Icons.Material.Outlined.FolderOpen" Size="Size.Small" Disabled="!canOpen"
+                           OnClick="() => Open(path)" title="Open in the file manager" aria-label="@($"Open {name} in the file manager")" />
+            @if (canRemove)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small"
+                               OnClick="() => Remove(path)" title="Remove from this chat" aria-label="@($"Remove {name} from this chat")" />
+            }
+        </div>;
+
+    // A drive has no name.
+    private static string GetName(string folder) => Path.GetFileName(folder) is { Length: > 0 } name ? name : folder;
+
+    private async Task AddAsync()
+    {
+        // A double click would show the dialog twice.
+        if (_isChoosingFolder) return;
+        _isChoosingFolder = true;
+        try
+        {
+            if (await FolderDialog.ShowAsync(Chat.Folder) is { } folder) Chat.AddFolder(folder);
+        }
+        finally
+        {
+            _isChoosingFolder = false;
+        }
+    }
+
+    private void Remove(string folder)
+    {
+        // A message can have been sent since the button was shown, and then the working folder stays.
+        if (Chat.HasStarted && folder == Chat.Folder) return;
+        Chat.RemoveFolder(folder);
+    }
+
+    private void Open(string folder) => _openError = FileManager.Open(folder);
+}
