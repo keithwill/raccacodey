@@ -258,6 +258,55 @@ public class ChatFilesTests
         Assert.That(items[1].TryGetProperty("change", out _), Is.False);
     }
 
+    [Test]
+    public async Task OldText_IsWhatEachChangeFound_AlsoAfterARestart()
+    {
+        var path = Path.Combine(_work.Path, "a.txt");
+        var binary = Path.Combine(_work.Path, "b.bin");
+        File.WriteAllBytes(binary, [1, 0, 2]);
+        Script(
+            files => WriteAsync(files, path, "\uFEFFone\r\n"),
+            files => WriteAsync(files, path, "two"),
+            files => DeleteAsync(files, path),
+            files => WriteAsync(files, binary, "text"));
+        await _chat.SendAsync("hi");
+
+        _chats.Reload();
+        var loaded = await _chats.OpenAsync(_chat.Id);
+
+        var texts = new List<string?>();
+        foreach (var change in Changes(loaded)) texts.Add(await loaded.ReadOldTextAsync(change!));
+        Assert.That(texts, Is.EqualTo(new[] { "", "one\r\n", "two", null }));
+    }
+
+    [Test]
+    public async Task OldText_OfAMissingCopy_Throws()
+    {
+        var path = _work.WriteFile("a.txt", "one");
+        Script(files => WriteAsync(files, path, "two"));
+        await _chat.SendAsync("hi");
+        var change = Changes(_chat).Single()!;
+        File.Delete(Path.Combine(_chats.Paths.BackupsFolder(_chat.Id), change.Copy!));
+
+        Assert.That(() => _chat.ReadOldTextAsync(change), Throws.InstanceOf<IOException>());
+    }
+
+    [Test]
+    public void IsInScratchFolder_GoesByWhereThePathLeads()
+    {
+        Directory.CreateDirectory(_chat.ScratchFolder);
+        using var link = new FolderLink(Path.Combine(_work.Path, "link"), _chat.ScratchFolder);
+
+        Assert.That(_chat.IsInScratchFolder("a.txt"), Is.False);
+        Assert.That(_chat.IsInScratchFolder("link/a.txt"), Is.True);
+        Assert.That(_chat.IsInScratchFolder(Path.Combine(_chat.ScratchFolder, "a.txt")), Is.True);
+
+        link.Dispose();
+        _chat.RemoveFolder(_work.Path);
+        Assert.That(_chat.IsInScratchFolder("a.txt"), Is.True);
+        Assert.That(_chat.IsInScratchFolder("../a.txt"), Is.False);
+    }
+
     /// <summary>Makes the model call the tool once for each of these, in one reply.</summary>
     private void Script(params Func<IFileChanger, Task<ToolResult>>[] calls)
     {

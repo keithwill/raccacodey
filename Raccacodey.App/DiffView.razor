@@ -1,0 +1,90 @@
+@* A diff of two texts in one column. Long runs of unchanged lines are folded. *@
+
+@if (_diff.IsTooLarge)
+{
+    <div class="notice">The change is too large to show here.</div>
+}
+else if (_diff.IsEmpty)
+{
+    <div class="notice">
+        @(NewText.Length == 0 ? "The file is empty." : OldText == NewText ? "No changes." : "Only line endings changed.")
+    </div>
+}
+else
+{
+    <div class="counts">
+        <span class="added-count">+@_diff.Added</span>
+        <span class="removed-count">−@_diff.Removed</span>
+    </div>
+    <div class="diff">
+        @foreach (var block in _diff.Blocks)
+        {
+            @if (IsFolded(block))
+            {
+                var hidden = block.Lines.Count - ContextLines * 2;
+                @foreach (var line in block.Lines.Take(ContextLines)) { @Line(line) }
+                <button type="button" class="fold" @onclick="() => _unfolded.Add(block)">
+                    <MudIcon Icon="@Icons.Material.Filled.UnfoldMore" Size="Size.Small" />
+                    <span>@hidden unchanged lines</span>
+                </button>
+                @foreach (var line in block.Lines.TakeLast(ContextLines)) { @Line(line) }
+            }
+            else
+            {
+                @foreach (var line in block.Lines) { @Line(line) }
+            }
+        }
+    </div>
+}
+
+@code {
+    // How many unchanged lines stay at each end of a folded run.
+    private const int ContextLines = 3;
+
+    private readonly HashSet<DiffBlock> _unfolded = new(ReferenceEqualityComparer.Instance);
+    private DiffDocument _diff = null!;
+    private (string Old, string New)? _compared;
+
+    [Parameter, EditorRequired] public string OldText { get; set; } = "";
+
+    [Parameter, EditorRequired] public string NewText { get; set; } = "";
+
+    /// <summary>Only useful when both texts are whole files.</summary>
+    [Parameter] public bool ShowLineNumbers { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (_compared == (OldText, NewText)) return;
+        _compared = (OldText, NewText);
+        _diff = DiffModelBuilder.Build(OldText, NewText);
+        _unfolded.Clear();
+    }
+
+    // Not for a single line, which takes as much space as the button.
+    private bool IsFolded(DiffBlock block) =>
+        block.IsUnchanged && block.Lines.Count > ContextLines * 2 + 1 && !_unfolded.Contains(block);
+
+    private RenderFragment Line(DiffLine line)
+    {
+        var (style, sign) = line.Kind switch
+        {
+            DiffLineKind.Added => ("added", "+"),
+            DiffLineKind.Removed => ("removed", "−"),
+            _ => ("", " "),
+        };
+        return
+            @<div class="line @style">
+                @if (ShowLineNumbers)
+                {
+                    <span class="number">@line.OldNumber</span>
+                    <span class="number">@line.NewNumber</span>
+                }
+                <span class="sign">@sign</span>
+                <span class="text">@foreach (var segment in line.Segments)
+                    {
+                        if (segment.IsChanged) { <span class="changed">@segment.Text</span> }
+                        else { @segment.Text }
+                    }</span>
+            </div>;
+    }
+}

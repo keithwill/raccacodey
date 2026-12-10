@@ -41,8 +41,8 @@ internal static class WriteRules
         return folders.Any(folder => IsInside(path, folder)) ? WriteAccess.Folder : WriteAccess.Ask;
     }
 
-    /// <summary>Whether a path is the folder or anything in it.</summary>
-    private static bool IsInside(string path, string folder)
+    /// <summary>Whether a path is the folder or anything in it. Both must be real paths.</summary>
+    internal static bool IsInside(string path, string folder)
     {
         if (path.Equals(folder, PathComparison)) return true;
 

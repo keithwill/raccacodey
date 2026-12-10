@@ -15,7 +15,7 @@
         <div class="turns">
             @foreach (var turn in _turns)
             {
-                <ChatTurnView @key="turn" Turn="turn" CanContinue="turn == _turnToContinue" OnContinue="Continue" />
+                <ChatTurnView @key="turn" Chat="Chat" Turn="turn" CanContinue="turn == _turnToContinue" OnContinue="Continue" />
             }
         </div>
     </div>

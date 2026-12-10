@@ -15,7 +15,7 @@
                 <ReasoningCard @key="item" Item="reasoning" />
                 break;
             case ToolCallItem call:
-                <ToolCallCard @key="item" Item="call" />
+                <ToolCallCard @key="item" Chat="Chat" Item="call" />
                 break;
         }
     }
@@ -68,6 +68,8 @@
 
 @code {
     private (TurnStatus Status, string? Error, int Items, bool CanContinue)? _rendered;
+
+    [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
 
     [Parameter, EditorRequired] public ChatTurn Turn { get; set; } = null!;
 

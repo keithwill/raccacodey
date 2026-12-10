@@ -1,0 +1,101 @@
+.notice {
+    margin-bottom: 0.5rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.counts {
+    display: flex;
+    gap: 0.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.added-count {
+    color: var(--mud-palette-success);
+}
+
+.removed-count {
+    color: var(--mud-palette-error);
+}
+
+/* As tall as the other texts in a card. */
+.diff {
+    max-height: 300px;
+    margin: 0.1rem 0 0.5rem;
+    overflow: auto;
+    border: 1px solid var(--mud-palette-divider);
+    border-radius: 4px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.8rem;
+}
+
+.line {
+    display: flex;
+}
+
+/* Not selected, so that only the text is copied. */
+.number,
+.sign {
+    flex: none;
+    white-space: pre;
+    user-select: none;
+    color: var(--mud-palette-text-secondary);
+}
+
+.number {
+    min-width: 2.75rem;
+    padding-right: 0.5rem;
+    text-align: right;
+}
+
+.sign {
+    width: 1.25rem;
+    text-align: center;
+}
+
+.text {
+    flex: 1;
+    min-width: 0;
+    padding-right: 0.5rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.added {
+    background: rgba(46, 160, 67, 0.15);
+}
+
+.added .changed {
+    background: rgba(46, 160, 67, 0.45);
+}
+
+.removed {
+    background: rgba(248, 81, 73, 0.15);
+}
+
+.removed .changed {
+    background: rgba(248, 81, 73, 0.45);
+}
+
+.changed {
+    border-radius: 2px;
+}
+
+.fold {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.4rem;
+    width: 100%;
+    padding: 0.125rem 0.5rem;
+    color: var(--mud-palette-text-secondary);
+    cursor: pointer;
+}
+
+.fold:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.fold:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
+}

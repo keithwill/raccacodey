@@ -2,7 +2,7 @@
 @using System.Text.Json
 
 <div class="card">
-    <button type="button" class="card-header" aria-expanded="@(_isOpen ? "true" : "false")" @onclick="() => _isOpen = !_isOpen">
+    <button type="button" class="card-header" aria-expanded="@(_isOpen ? "true" : "false")" @onclick="ToggleAsync">
         @switch (Item.State)
         {
             case ToolCallState.Pending:
@@ -30,7 +30,26 @@
     @if (_isOpen)
     {
         <div class="card-body">
-            @if (_arguments.Length > 0)
+            @if (_change is { } change)
+            {
+                // A write's diff has to wait for the copy of the old file.
+                var oldText = change.OldText ?? _old?.Text;
+                @if (_old?.Note is { } note)
+                {
+                    <div class="label">@note</div>
+                }
+                @if (oldText is not null)
+                {
+                    @* An edit doesn't say where in the file it is. *@
+                    <DiffView OldText="@oldText" NewText="@change.NewText" ShowLineNumbers="change.OldText is null" />
+                }
+                else if (_old is not null)
+                {
+                    <div class="label">Content</div>
+                    <pre>@change.NewText</pre>
+                }
+            }
+            else if (_arguments.Length > 0)
             {
                 <div class="label">Arguments</div>
                 <pre>@_arguments</pre>
@@ -55,12 +74,17 @@
     private string _title = "";
     private string _summary = "";
     private string _arguments = "";
+    private FileChangeArgs? _change;
+    private OldFile? _old;
+    private (ToolCallState State, FileChange? Change)? _oldReadFor;
     private bool _isOpen;
-    private (ToolCallState State, bool IsOpen)? _rendered;
+    private (ToolCallState State, bool IsOpen, OldFile? Old)? _rendered;
+
+    [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
 
     [Parameter, EditorRequired] public ToolCallItem Item { get; set; } = null!;
 
-    // Only the state of a call changes, so the rest is worked out once.
+    // Only the state of a call and its change to a file can change, so the rest is worked out once.
     protected override void OnInitialized()
     {
         _title = Item.ToolName switch
@@ -75,6 +99,7 @@
             var other => other,
         };
 
+        _change = FileChangeArgs.Parse(Item.ToolName, Item.ArgumentsJson);
         _arguments = Item.ArgumentsJson;
         try
         {
@@ -85,6 +110,51 @@
         catch (JsonException)
         {
             // Shown as the model wrote it.
+        }
+    }
+
+    // The call can end, or change its file, while the card is open.
+    protected override Task OnParametersSetAsync() => ReadOldFileAsync();
+
+    private Task ToggleAsync()
+    {
+        _isOpen = !_isOpen;
+        return ReadOldFileAsync();
+    }
+
+    /// <summary>Finds what a write has to be compared with, if the card is open.</summary>
+    private async Task ReadOldFileAsync()
+    {
+        if (!_isOpen || _change is not { OldText: null }) return;
+
+        // The state first, because the change is final once the call has ended.
+        var readFor = (Item.State, Item.Change);
+        if (readFor == _oldReadFor) return;
+        _oldReadFor = readFor;
+
+        var old = await ReadAsync();
+        // Something newer may have been read in the meantime.
+        if (readFor == _oldReadFor) _old = old;
+
+        async Task<OldFile> ReadAsync()
+        {
+            if (readFor.Change is not { } change)
+            {
+                // Without a change the file wasn't written, or hasn't been yet, so there is nothing to
+                // compare. Files in the scratch folder never have one.
+                var isInScratchFolder = readFor.State == ToolCallState.Succeeded && Chat.IsInScratchFolder(_change.Path);
+                return new OldFile(isInScratchFolder ? "" : null, null);
+            }
+
+            try
+            {
+                var text = await Chat.ReadOldTextAsync(change);
+                return new OldFile(text, text is null ? "The old file wasn't text, so there is no diff." : null);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return new OldFile(null, $"There is no diff, because the copy of the old file can't be read: {ex.Message}");
+            }
         }
     }
 
@@ -103,9 +173,12 @@
 
     protected override bool ShouldRender()
     {
-        var current = (Item.State, _isOpen);
+        var current = (Item.State, _isOpen, _old);
         if (current == _rendered) return false;
         _rendered = current;
         return true;
     }
+
+    /// <summary>The file before a write. Without <paramref name="Text"/> there is no diff.</summary>
+    private sealed record OldFile(string? Text, string? Note);
 }
