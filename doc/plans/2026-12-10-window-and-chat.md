@@ -219,7 +219,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - `index.html` links `_content/MudBlazor/MudBlazor.min.css`, `app.css` and `Raccacodey.styles.css`, and loads `MudBlazor.min.js` and `_framework/blazor.webview.js`.
   - Done when the window opens, a MudBlazor button opens a dialog, closing the window ends the process, and an `https` link opens the browser.
 
-- [ ] **3. Data folder and settings**
+- [x] **3. Data folder and settings** (922bed0)
   - Add `AppPaths`, `DataFolderLock`, the atomic file write, `AppSettings` and `SettingsStore`. Wire the lock and `AlreadyRunning` into `Program.cs`, and move the WebView2 folder to `webview/`.
   - Test: the override variable, a second lock failing and then succeeding after release, settings surviving a save and load, and an invalid settings file being set aside.
   - Done when a second launch shows the already running page.
