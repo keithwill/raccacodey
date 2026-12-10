@@ -18,13 +18,16 @@
 }
 else
 {
-    <ChatView @key="_chat.Id" Chat="_chat" OnServerSettings="ShowServerDialogAsync" />
+    <div class="screen">
+        <Sidebar @bind-Chat="_chat" />
+        <ChatView @key="_chat.Id" Chat="_chat" OnServerSettings="ShowServerDialogAsync" />
+    </div>
 }
 
 @code {
+    // The chat on screen. The others go on without being shown.
     private LiveChat _chat = null!;
 
-    // The only chat there is until there is a list of them.
     protected override void OnInitialized() => _chat = Chats.Create();
 
     private async Task ShowServerDialogAsync()

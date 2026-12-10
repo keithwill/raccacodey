@@ -1,0 +1,18 @@
+@* Asks before a chat is deleted. Not MudBlazor's message box, which gives the focus to the button that
+   deletes, so that holding Enter in the menu would be enough. *@
+<MudDialog DefaultFocus="DefaultFocus.FirstChild">
+    <DialogContent>
+        <div class="question">“@Title” will be deleted. This can't be undone.</div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton OnClick="() => Dialog.Close()" Variant="Variant.Filled" Color="Color.Error">Delete</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+
+    /// <summary>The title of the chat.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+}

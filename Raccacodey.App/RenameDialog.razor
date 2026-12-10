@@ -1,0 +1,27 @@
+@* Its result is the new title, which is blank to go back to the automatic one. *@
+<MudDialog DefaultFocus="DefaultFocus.FirstChild">
+    <DialogContent>
+        @* A form, so that Enter saves. The script selects the old title, so that typing replaces it.
+           SelectAsync would be too early: the dialog then can't give the focus back when it closes. *@
+        <form id="rename-chat" @onsubmit="() => Dialog.Close(_title.Trim())">
+            <MudTextField T="string" @bind-Value="_title" Immediate="true"
+                          Label="Name" HelperText="Leave blank to use the first line of the chat."
+                          Variant="Variant.Outlined" Margin="Margin.Dense" autocomplete="off" onfocus="this.select()" />
+        </form>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton ButtonType="ButtonType.Submit" form="rename-chat" Variant="Variant.Filled" Color="Color.Primary">Rename</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private string _title = "";
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+
+    /// <summary>The title the chat has now.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    protected override void OnInitialized() => _title = Title;
+}

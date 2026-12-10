@@ -1,5 +1,6 @@
 .chat {
-    height: 100vh;
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
 }
@@ -21,6 +22,19 @@ h1 {
     white-space: nowrap;
     font-size: 1rem;
     font-weight: 400;
+}
+
+.folder-name {
+    /* Buttons are in capitals, which would change the name. */
+    text-transform: none;
+    max-width: 12rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.folder-path {
+    overflow-wrap: anywhere;
 }
 
 .log {

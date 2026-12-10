@@ -47,6 +47,7 @@ internal static class Program
             builder.Services.AddSingleton<ToolSet>();
             builder.Services.AddSingleton<ChatStore>();
             builder.Services.AddSingleton<ChatManager>();
+            builder.Services.AddSingleton(new FolderDialog(() => mainWindow!));
 
             // The window has closed by now. Waiting on this thread is safe, because chats don't need it.
             builder.ConfigureBeforeDispose(app =>

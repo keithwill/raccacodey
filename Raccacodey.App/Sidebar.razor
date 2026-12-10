@@ -1,0 +1,112 @@
+@* The list of chats, and what can be done with them. Bind Chat to the chat on screen. *@
+@implements IDisposable
+@inject ChatManager Chats
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<aside>
+    <div class="new-chat">
+        <MudButton StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Outlined" FullWidth="true"
+                   OnClick="() => ShowAsync(Chats.Create())">New chat</MudButton>
+    </div>
+
+    <nav aria-label="Chats">
+        @foreach (var item in Chats.Chats)
+        {
+            var isCurrent = item.Id == Chat.Id;
+            <div @key="item.Id" class="item @(isCurrent ? "current" : null)">
+                <button type="button" class="open" title="@item.Title" aria-current="@(isCurrent ? "true" : null)"
+                        @onclick="() => OpenAsync(item)">@item.Title</button>
+                @if (item.IsRunning)
+                {
+                    <span class="running" role="img" title="Running" aria-label="Running"></span>
+                }
+                <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true" AriaLabel="@($"Menu of {item.Title}")"
+                         AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <MudMenuItem Icon="@Icons.Material.Outlined.Edit" OnClick="() => RenameAsync(item)">Rename</MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Outlined.Delete" OnClick="() => DeleteAsync(item)">Delete</MudMenuItem>
+                </MudMenu>
+            </div>
+        }
+    </nav>
+</aside>
+
+@code {
+    // The chat that is being read from disk to be shown.
+    private Guid? _opening;
+
+    [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
+
+    [Parameter] public EventCallback<LiveChat> ChatChanged { get; set; }
+
+    protected override void OnInitialized() => Chats.Changed += OnChatsChanged;
+
+    // Raised on any thread, also on that of a running turn. InvokeAsync can wait for the window's
+    // thread, which the turn must not.
+    private void OnChatsChanged() => _ = Task.Run(() => InvokeAsync(StateHasChanged));
+
+    private Task ShowAsync(LiveChat chat)
+    {
+        _opening = null;
+        return ChatChanged.InvokeAsync(chat);
+    }
+
+    private async Task OpenAsync(ChatListItem item)
+    {
+        _opening = item.Id;
+        var chat = await Chats.OpenAsync(item.Id);
+        // Another chat was chosen, or this one deleted, while it was being read.
+        if (_opening != item.Id) return;
+
+        if (chat is not null) await ShowAsync(chat);
+        else ShowUnreadable(item);
+    }
+
+    private async Task RenameAsync(ChatListItem item)
+    {
+        var parameters = new DialogParameters<RenameDialog> { { dialog => dialog.Title, item.Title } };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false, CloseOnEscapeKey = true,
+        };
+        var dialog = await Dialogs.ShowAsync<RenameDialog>("Rename chat", parameters, options);
+        // Unchanged, the title goes on following the first message.
+        if (await dialog.GetReturnValueAsync<string>() is not { } title || title == item.Title) return;
+
+        if (await Chats.OpenAsync(item.Id) is not { } chat)
+        {
+            ShowUnreadable(item);
+            return;
+        }
+        chat.Rename(title);
+        // The chat on screen shows this itself.
+        if (chat != Chat && chat.SaveError is { } error) Snackbar.Add(error, Severity.Error);
+    }
+
+    private async Task DeleteAsync(ChatListItem item)
+    {
+        var parameters = new DialogParameters<DeleteDialog> { { dialog => dialog.Title, item.Title } };
+        var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
+        var dialog = await Dialogs.ShowAsync<DeleteDialog>("Delete chat?", parameters, options);
+        if (await dialog.Result is not { Canceled: false }) return;
+
+        if (_opening == item.Id) _opening = null;
+        // Off the list at once, but the chat may have to stop first.
+        var deletion = Chats.DeleteAsync(item.Id);
+        if (Chat.Id == item.Id) await ShowAsync(Chats.Create());
+
+        try
+        {
+            await deletion;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Snackbar.Add($"“{item.Title}” couldn't be deleted. Details: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void ShowUnreadable(ChatListItem item) =>
+        Snackbar.Add($"“{item.Title}” can't be read, so it isn't listed any more. Its files are still there.", Severity.Error);
+
+    public void Dispose() => Chats.Changed -= OnChatsChanged;
+}
