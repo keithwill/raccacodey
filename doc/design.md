@@ -1,6 +1,6 @@
 # Raccacodey design sketch
 
-Status: draft, 2026-12-10. Nothing is built yet. Step 1 of the [build order](#build-order) has a [detailed plan](plans/2026-12-10-window-and-chat.md).
+Status: draft, 2026-12-10. Step 1 of the [build order](#build-order) is built, following its [detailed plan](plans/2026-12-10-window-and-chat.md). The rest isn't built yet.
 
 Raccacodey is a desktop AI agent for local models. You open it like any other app, give it the URL of an OpenAI-compatible server, and chat. It can read anything you can read, write in the folders you add, and run the commands you allow. It is mainly for coding and small games, but handles general requests too.
 
