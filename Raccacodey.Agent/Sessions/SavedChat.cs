@@ -9,7 +9,10 @@ namespace Raccacodey.Agent.Sessions;
 /// is one, otherwise made from the first message.</param>
 /// <param name="Updated">When the last turn started or ended.</param>
 /// <param name="CustomTitle">The name the user gave the chat.</param>
-/// <param name="Folder">The folder the user chose. Null means the scratch folder.</param>
+/// <param name="Folder">The working folder. Null means the scratch folder.</param>
+/// <param name="AddedFolders">The chat's other folders. Null when there are none.</param>
+/// <param name="Notes">What the model will be told with the next message. Null when there is
+/// nothing.</param>
 internal sealed record SavedSession(
     int SchemaVersion,
     Guid Id,
@@ -17,7 +20,9 @@ internal sealed record SavedSession(
     DateTimeOffset Created,
     DateTimeOffset Updated,
     string? CustomTitle = null,
-    string? Folder = null);
+    string? Folder = null,
+    IReadOnlyList<string>? AddedFolders = null,
+    IReadOnlyList<string>? Notes = null);
 
 /// <summary>What <c>chat.json</c> holds. Both lists are needed, because neither can be made from the
 /// other: the messages have no reasoning or errors, and the turns don't have the text exactly as the

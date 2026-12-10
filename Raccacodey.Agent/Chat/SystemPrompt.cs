@@ -15,15 +15,30 @@ public static class SystemPrompt
     private const string MarkdownHint =
         "Your responses are rendered as GitHub-flavored Markdown — use fenced code blocks for code, and standard Markdown for emphasis, lists, and tables.";
 
-    /// <summary>Includes the folder's <c>AGENTS.md</c>, unless it is missing, blank or can't be
-    /// read.</summary>
-    public static string Build(string workingFolder)
+    /// <summary>Includes the working folder's <c>AGENTS.md</c>, unless it is missing, blank or can't
+    /// be read.</summary>
+    /// <param name="workingFolder">The same as <paramref name="scratchFolder"/> when the user hasn't
+    /// chosen one.</param>
+    /// <param name="otherFolders">The other folders the chat can write in.</param>
+    /// <param name="scratchFolder">The chat's own folder for temporary files.</param>
+    public static string Build(string workingFolder, IReadOnlyList<string> otherFolders, string scratchFolder)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workingFolder);
+        ArgumentNullException.ThrowIfNull(otherFolders);
+        ArgumentException.ThrowIfNullOrWhiteSpace(scratchFolder);
 
         // Forward slashes, like every path the tools show.
         List<string> sections =
             [Introduction, MarkdownHint, $"Working folder: {ToolPaths.ToForwardSlashes(workingFolder)}"];
+
+        // One on each line, because a name can have a comma in it.
+        if (otherFolders.Count > 0)
+        {
+            sections.Add("You can also write in:\n"
+                + string.Join('\n', otherFolders.Select(folder => $"- {ToolPaths.ToForwardSlashes(folder)}")));
+        }
+        if (scratchFolder != workingFolder)
+            sections.Add($"Put temporary files in: {ToolPaths.ToForwardSlashes(scratchFolder)}");
 
         var instructions = ReadInstructions(Path.Combine(workingFolder, InstructionsFile));
         if (instructions.Length > 0) sections.Add(instructions);

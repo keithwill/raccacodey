@@ -28,7 +28,7 @@ public class ChatManagerTests
         _chats.Llm.EnqueueFailing(new HttpRequestException("gone"), new LlmReasoningDelta("so"));
         var chat = _chats.Manager.Create();
         var folder = Directory.CreateDirectory(Path.Combine(_chats.Paths.Root, "project")).FullName;
-        chat.SetFolder(folder);
+        chat.AddFolder(folder);
         chat.Rename("Looking");
         await chat.SendAsync("where?");
         await chat.SendAsync("and?");
@@ -67,7 +67,7 @@ public class ChatManagerTests
         var folder = Directory.CreateDirectory(Path.Combine(_chats.Paths.Root, "project")).FullName;
         File.WriteAllText(Path.Combine(folder, "AGENTS.md"), "Be brief.");
         var chat = _chats.Manager.Create();
-        chat.SetFolder(folder);
+        chat.AddFolder(folder);
         await chat.SendAsync("where?");
         // The system prompt stays as it was when the chat started.
         File.WriteAllText(Path.Combine(folder, "AGENTS.md"), "Be verbose.");
@@ -384,6 +384,8 @@ public class ChatManagerTests
             Assert.That(session.GetProperty("created").GetDateTimeOffset(),
                 Is.LessThan(session.GetProperty("updated").GetDateTimeOffset()));
             Assert.That(session.TryGetProperty("folder", out _), Is.False);
+            Assert.That(session.TryGetProperty("addedFolders", out _), Is.False);
+            Assert.That(session.TryGetProperty("notes", out _), Is.False);
             Assert.That(saved.GetProperty("schemaVersion").GetInt32(), Is.EqualTo(1));
             Assert.That(saved.GetProperty("messages")[0].GetProperty("role").GetString(), Is.EqualTo("system"));
             Assert.That(turn.GetProperty("status").GetString(), Is.EqualTo("completed"));

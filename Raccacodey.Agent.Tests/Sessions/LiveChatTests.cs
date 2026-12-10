@@ -26,7 +26,7 @@ public class LiveChatTests
     public async Task NothingIsWrittenBeforeTheFirstMessage()
     {
         _chat.Rename("My chat");
-        _chat.SetFolder(Path.GetTempPath());
+        _chat.AddFolder(Path.GetTempPath());
         await _chat.SendAsync("  \n");
         await _chat.ContinueAsync();
         _chat.Stop();
@@ -95,7 +95,7 @@ public class LiveChatTests
             .EnqueueToolCall("c1", "read_file", "{}").EnqueueText("ok");
         var chosen = Directory.CreateDirectory(Path.Combine(_chats.Paths.Root, "project")).FullName;
         var other = _chats.Manager.Create();
-        other.SetFolder(chosen + Path.DirectorySeparatorChar);
+        other.AddFolder(chosen + Path.DirectorySeparatorChar);
 
         await _chat.SendAsync("hi");
         await other.SendAsync("hi");
@@ -103,13 +103,14 @@ public class LiveChatTests
         var scratch = _chats.Paths.ScratchFolder(_chat.Id);
         Assert.Multiple(() =>
         {
+            Assert.That(_chat.ScratchFolder, Is.EqualTo(scratch));
             Assert.That(Directory.Exists(scratch), Is.True);
+            Assert.That(Directory.Exists(other.ScratchFolder), Is.True);
             Assert.That(_chat.Folder, Is.Null);
             Assert.That(other.Folder, Is.EqualTo(chosen));
             Assert.That(_chats.Tool.Invocations.Select(call => call.Context.WorkingFolder),
                 Is.EqualTo(new[] { scratch, chosen }));
             Assert.That(_chats.Llm.Requests[0].Messages[0].Content, Does.Contain(scratch.Replace('\\', '/')));
-            Assert.That(() => _chat.SetFolder(chosen), Throws.InvalidOperationException);
         });
     }
 

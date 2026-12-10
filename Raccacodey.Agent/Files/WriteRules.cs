@@ -19,7 +19,8 @@ internal enum WriteAccess
 /// <summary>Decides where a chat can write. Nothing here touches the disk.</summary>
 internal static class WriteRules
 {
-    private static readonly StringComparison PathComparison =
+    /// <summary>How paths are compared, here and wherever a chat's folders are.</summary>
+    internal static readonly StringComparison PathComparison =
         OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;

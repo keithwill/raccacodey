@@ -123,7 +123,11 @@
         try
         {
             // A message can have been sent in the meantime, and then the folder can't change.
-            if (await FolderDialog.ShowAsync(Chat.Folder) is { } folder && !Chat.HasStarted) Chat.SetFolder(folder);
+            if (await FolderDialog.ShowAsync(Chat.Folder) is { } folder && !Chat.HasStarted)
+            {
+                if (Chat.Folder is { } current) Chat.RemoveFolder(current);
+                Chat.AddFolder(folder);
+            }
         }
         finally
         {

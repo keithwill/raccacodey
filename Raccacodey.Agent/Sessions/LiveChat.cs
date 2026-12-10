@@ -1,4 +1,5 @@
 using Raccacodey.Agent.Chat;
+using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Tools;
 
@@ -21,6 +22,11 @@ public sealed class LiveChat
     private readonly List<ChatTurn> _turns = [];
     private string? _customTitle;
     private string? _folder;
+    private readonly List<string> _addedFolders = [];
+    // What the model hasn't been told yet, oldest first. The first _sentNotes of them are in the
+    // messages already, and only stay until chat.json has those.
+    private readonly List<string> _notes = [];
+    private int _sentNotes;
     private DateTimeOffset _updated;
     private bool _isRunning;
     private bool _isClosed;
@@ -56,6 +62,8 @@ public sealed class LiveChat
         _updated = session.Updated;
         _customTitle = session.CustomTitle;
         _folder = session.Folder;
+        _addedFolders.AddRange(session.AddedFolders ?? []);
+        _notes.AddRange(session.Notes ?? []);
         _turns.AddRange(chat.Turns.Select(turn => turn.ToTurn()));
         _session = ChatSession.Restore(chat.Messages);
         _contextTokens = _session.EstimatedInputTokens;
@@ -70,13 +78,24 @@ public sealed class LiveChat
         get { lock (_gate) return GetTitle(); }
     }
 
-    /// <summary>The folder the user chose. Null means the chat works in its own scratch folder.</summary>
+    /// <summary>The working folder. Null means the chat works in its <see cref="ScratchFolder"/>.</summary>
     public string? Folder
     {
         get { lock (_gate) return _folder; }
     }
 
-    /// <summary>Whether a message has been sent. From then on the folder can't change.</summary>
+    /// <summary>A snapshot of the chat's other folders, in the order they were added.</summary>
+    public IReadOnlyList<string> AddedFolders
+    {
+        get { lock (_gate) return [.. _addedFolders]; }
+    }
+
+    /// <summary>The chat's own folder for temporary files. It doesn't exist before the first
+    /// message.</summary>
+    public string ScratchFolder => _dependencies.Store.GetScratchFolder(Id);
+
+    /// <summary>Whether a message has been sent. From then on <see cref="Folder"/> can't
+    /// change.</summary>
     public bool HasStarted
     {
         get { lock (_gate) return _turns.Count > 0; }
@@ -149,20 +168,49 @@ public sealed class LiveChat
     /// <summary>Asks the running turn to stop, and returns at once.</summary>
     public void Stop() => StopAsync();
 
-    /// <summary>Chooses the working folder, or the chat's own scratch folder for null.</summary>
-    /// <exception cref="InvalidOperationException">The chat has started.</exception>
-    public void SetFolder(string? path)
+    /// <summary>Adds a folder the chat can write in. The first one added before the first message is
+    /// the working folder. Does nothing if the chat already has the folder.</summary>
+    public void AddFolder(string path)
     {
-        var folder = string.IsNullOrWhiteSpace(path)
-            ? null
-            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var folder = NormalizeFolder(path);
         lock (_gate)
         {
-            if (_turns.Count > 0)
-                throw new InvalidOperationException("The folder can't change after the first message.");
-            _folder = folder;
+            if (IsSameFolder(folder, _folder) || IsSameFolder(folder, ScratchFolder) || FindAddedFolder(folder) >= 0)
+                return;
+
+            if (_folder is null && _turns.Count == 0) _folder = folder;
+            else _addedFolders.Add(folder);
+            AddNote($"The user added the folder {ToolPaths.ToForwardSlashes(folder)}. You can write there too.");
         }
-        Changed?.Invoke();
+        OnFoldersChanged();
+    }
+
+    /// <summary>Takes a folder away from the chat. If it is the working folder, the next one takes its
+    /// place. Does nothing if the chat doesn't have the folder.</summary>
+    /// <exception cref="InvalidOperationException">It is the working folder, and the chat has
+    /// started.</exception>
+    public void RemoveFolder(string path)
+    {
+        var folder = NormalizeFolder(path);
+        lock (_gate)
+        {
+            if (IsSameFolder(folder, _folder))
+            {
+                if (_turns.Count > 0)
+                    throw new InvalidOperationException("The working folder can't change after the first message.");
+                _folder = _addedFolders.FirstOrDefault();
+                if (_folder is not null) _addedFolders.RemoveAt(0);
+            }
+            else
+            {
+                var index = FindAddedFolder(folder);
+                if (index < 0) return;
+                _addedFolders.RemoveAt(index);
+            }
+            AddNote($"The user removed the folder {ToolPaths.ToForwardSlashes(folder)}. "
+                + "Writing there now needs the user's permission.");
+        }
+        OnFoldersChanged();
     }
 
     /// <summary>Gives the chat a name, or takes it away for null or blank text.</summary>
@@ -215,6 +263,7 @@ public sealed class LiveChat
             {
                 turn = new ChatTurn(message);
                 _turns.Add(turn);
+                message = TakeNotes() + message;
             }
             else
             {
@@ -227,19 +276,23 @@ public sealed class LiveChat
             _updated = DateTimeOffset.UtcNow;
             _stop = new CancellationTokenSource();
             var token = _stop.Token;
+            // Taken here, because a folder added from now on gets a note, and mustn't be in the system
+            // prompt as well.
+            string[] addedFolders = [.. _addedFolders];
             // A search may never yield, which would freeze the window on the UI's thread.
-            run = _run = Task.Run(() => RunAsync(turn, message, token), CancellationToken.None);
+            run = _run = Task.Run(() => RunAsync(turn, message, addedFolders, token), CancellationToken.None);
         }
         RaiseListItemChanged();
         return run;
     }
 
-    private async Task RunAsync(ChatTurn turn, string? message, CancellationToken cancellationToken)
+    private async Task RunAsync(
+        ChatTurn turn, string? message, IReadOnlyList<string> addedFolders, CancellationToken cancellationToken)
     {
         try
         {
-            var workingFolder = Folder ?? _dependencies.Store.GetScratchFolder(Id);
-            _session ??= new ChatSession(SystemPrompt.Build(workingFolder));
+            var workingFolder = Folder ?? ScratchFolder;
+            _session ??= new ChatSession(SystemPrompt.Build(workingFolder, addedFolders, ScratchFolder));
 
             // Added here and not by the loop, so that the message is in the history, and can be
             // continued, also when the rest of this can't get as far as having a loop.
@@ -248,7 +301,7 @@ public sealed class LiveChat
             Save(includingChat: true);
             Changed?.Invoke();
 
-            if (Folder is null) Directory.CreateDirectory(workingFolder);
+            Directory.CreateDirectory(ScratchFolder);
             var server = _dependencies.GetServer()
                 ?? throw new InvalidOperationException("There is no server to send this to. Add one in the server settings.");
             var loop = new AgentLoop(
@@ -318,8 +371,12 @@ public sealed class LiveChat
             lock (_gate)
             {
                 if (_isClosed) return;
+                // The sent notes are only left out together with the messages that have them.
+                string[] notes = [.. _notes.Skip(includingChat ? _sentNotes : 0)];
                 session = new SavedSession(
-                    ChatStore.SchemaVersion, Id, GetTitle(), _created, _updated, _customTitle, _folder);
+                    ChatStore.SchemaVersion, Id, GetTitle(), _created, _updated, _customTitle, _folder,
+                    _addedFolders.Count > 0 ? [.. _addedFolders] : null,
+                    notes.Length > 0 ? notes : null);
             }
 
             string? error = null;
@@ -332,6 +389,11 @@ public sealed class LiveChat
                     _dependencies.Store.WriteChat(Id, new SavedChat(
                         ChatStore.SchemaVersion, _session!.Messages, [.. Turns.Select(SavedTurn.From)]));
                     _isChatFileOld = false;
+                    lock (_gate)
+                    {
+                        _notes.RemoveRange(0, _sentNotes);
+                        _sentNotes = 0;
+                    }
                 }
                 _dependencies.Store.WriteSession(session);
             }
@@ -348,6 +410,12 @@ public sealed class LiveChat
         }
     }
 
+    private void OnFoldersChanged()
+    {
+        if (HasStarted) Save(includingChat: false);
+        Changed?.Invoke();
+    }
+
     private void RaiseListItemChanged()
     {
         ListItemChanged?.Invoke(this);
@@ -357,6 +425,27 @@ public sealed class LiveChat
     // Needs _gate.
     private ChatTurn? GetTurnToContinue() =>
         !_isRunning && _turns.LastOrDefault() is { CanContinue: true } turn ? turn : null;
+
+    /// <summary>Keeps something to tell the model with the next message. Before the first one there
+    /// is no need, because the system prompt isn't written yet.</summary>
+    // Needs _gate.
+    private void AddNote(string note)
+    {
+        if (_turns.Count > 0) _notes.Add(note);
+    }
+
+    /// <summary>The notes that haven't been sent, as the start of a message. Empty when there are
+    /// none.</summary>
+    // Needs _gate.
+    private string TakeNotes()
+    {
+        var notes = _notes.Skip(_sentNotes).Select(note => $"[Note: {note}]\n").ToList();
+        _sentNotes = _notes.Count;
+        return notes.Count > 0 ? string.Concat(notes) + "\n" : "";
+    }
+
+    // Needs _gate.
+    private int FindAddedFolder(string folder) => _addedFolders.FindIndex(added => IsSameFolder(folder, added));
 
     // Needs _gate.
     private string GetTitle()
@@ -371,6 +460,14 @@ public sealed class LiveChat
         var length = char.IsHighSurrogate(line[MaxTitleLength - 1]) ? MaxTitleLength - 1 : MaxTitleLength;
         return line[..length].TrimEnd() + "…";
     }
+
+    private static string NormalizeFolder(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+    }
+
+    private static bool IsSameFolder(string folder, string? other) => folder.Equals(other, WriteRules.PathComparison);
 
     private static string Describe(Exception ex)
     {
