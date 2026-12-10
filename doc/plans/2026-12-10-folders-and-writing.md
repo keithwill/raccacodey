@@ -245,7 +245,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Test: each answer, the suggested folder with a `.git` folder, a `.git` file and neither, "Allow once" not covering the next call, a folder removed while a turn runs, and Stop, deleting the chat and `StopAllAsync` while a question is open.
   - Done when `outside` can be answered in all three ways in the running app, also after switching to another chat and back.
 
-- [ ] **7. Diffs in the cards**
+- [x] **7. Diffs in the cards** (d59eb0f)
   - Copy `DiffModelBuilder` to `Raccacodey.Agent/Chat` with its tests and the `DiffPlex` 1.9.0 package, and `DiffView.razor` to the app, without the side-by-side view. Check that `dotnet list package --vulnerable --include-transitive` still finds nothing.
   - Add a method to `LiveChat` that reads the copy of a change as text. Show the diff in `ToolCallCard`.
   - Done when `write` twice, `edit`, and a write in the scratch folder each show the right diff, also after a restart.
