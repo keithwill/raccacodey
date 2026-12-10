@@ -37,17 +37,18 @@ internal sealed record SavedTurn(
     string UserMessage,
     TurnStatus Status,
     IReadOnlyList<SavedTurnItem> Items,
-    string? Error = null)
+    string? Error = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsUndone = false)
 {
     /// <summary>The error of a turn that was still running when it was last saved.</summary>
     public const string InterruptedError = "Interrupted: the app closed before this finished.";
 
     public static SavedTurn From(ChatTurn turn) =>
-        new(turn.UserMessage, turn.Status, [.. turn.Items.Select(SavedTurnItem.From)], turn.Error);
+        new(turn.UserMessage, turn.Status, [.. turn.Items.Select(SavedTurnItem.From)], turn.Error, turn.IsUndone);
 
     public ChatTurn ToTurn()
     {
-        var turn = new ChatTurn(UserMessage);
+        var turn = new ChatTurn(UserMessage) { IsUndone = IsUndone };
         foreach (var item in Items) turn.AddItem(item.ToItem());
         turn.CompleteText();
 

@@ -171,7 +171,7 @@ public sealed class FileTarget : IDisposable
     }
 
     /// <summary>The hash of a file, or null if there is none.</summary>
-    private static async Task<string?> HashAsync(string path)
+    internal static async Task<string?> HashAsync(string path)
     {
         try
         {
@@ -186,7 +186,7 @@ public sealed class FileTarget : IDisposable
     }
 
     // Fails while another program is writing the file.
-    private static FileStream OpenRead(string path) =>
+    internal static FileStream OpenRead(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous);
 
     private string GetCopyPath(string name) => System.IO.Path.Combine(_backupsFolder!, name);
@@ -203,5 +203,5 @@ public sealed class FileTarget : IDisposable
         }
     }
 
-    private static bool IsFileError(Exception ex) => ex is IOException or UnauthorizedAccessException;
+    internal static bool IsFileError(Exception ex) => ex is IOException or UnauthorizedAccessException;
 }

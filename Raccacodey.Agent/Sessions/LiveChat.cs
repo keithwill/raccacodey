@@ -102,6 +102,7 @@ public sealed class LiveChat
         get { lock (_gate) return _turns.Count > 0; }
     }
 
+    /// <summary>Whether a turn is running, or being undone.</summary>
     public bool IsRunning
     {
         get { lock (_gate) return _isRunning; }
@@ -172,6 +173,36 @@ public sealed class LiveChat
     /// error. Does nothing unless <see cref="CanContinue"/>. The task is like that of
     /// <see cref="SendAsync"/>.</summary>
     public Task ContinueAsync() => Start(message: null);
+
+    /// <summary>
+    /// Puts the files of a turn back as they were before it. A file that may have been changed by
+    /// anything else must be in <paramref name="replace"/>. If one isn't, nothing is touched, and the
+    /// result names it. The chat counts as running meanwhile, and the task never fails. Does nothing
+    /// while the chat is running, or unless <see cref="ChatTurn.CanUndo"/>.
+    /// </summary>
+    /// <param name="turn">Any turn of this chat, not only the last.</param>
+    /// <param name="replace">Paths from <see cref="UndoResult.ChangedSince"/> that the user agreed to
+    /// replace.</param>
+    public Task<UndoResult> UndoAsync(ChatTurn turn, IReadOnlyCollection<string> replace)
+    {
+        ArgumentNullException.ThrowIfNull(turn);
+        ArgumentNullException.ThrowIfNull(replace);
+
+        string[] replaceable = [.. replace];
+        Task<UndoResult> run;
+        lock (_gate)
+        {
+            if (_isRunning || _isClosed || !turn.CanUndo || !_turns.Contains(turn))
+                return Task.FromResult(UndoResult.NotTried);
+
+            _isRunning = true;
+            _stop = new CancellationTokenSource();
+            var token = _stop.Token;
+            _run = run = Task.Run(() => RunUndoAsync(turn, replaceable, token), CancellationToken.None);
+        }
+        RaiseListItemChanged();
+        return run;
+    }
 
     /// <summary>Asks the running turn to stop, and returns at once.</summary>
     public void Stop() => StopAsync();
@@ -373,6 +404,49 @@ public sealed class LiveChat
         // Only now, because the next run changes the messages that were being saved.
         lock (_gate) _isRunning = false;
         RaiseListItemChanged();
+    }
+
+    /// <param name="cancellationToken">Only heeded until files are touched, so that no turn is left half
+    /// undone.</param>
+    private async Task<UndoResult> RunUndoAsync(
+        ChatTurn turn, IReadOnlyList<string> replace, CancellationToken cancellationToken)
+    {
+        var result = UndoResult.NotTried;
+        try
+        {
+            await _dependencies.FileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                result = await new FileRestorer(_dependencies.Store.GetBackupsFolder(Id))
+                    .RestoreAsync(turn.Changes, replace).ConfigureAwait(false);
+            }
+            finally
+            {
+                _dependencies.FileGate.Release();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopped while another chat was changing a file.
+        }
+
+        // Also when only some could be put back, because the model doesn't know about those either.
+        var files = result.IsUndone ? turn.ChangedFiles : result.PutBack;
+        if (files.Count > 0)
+        {
+            lock (_gate)
+            {
+                turn.IsUndone = result.IsUndone;
+                var shown = files.Select(file => ToolPaths.Display(_folder ?? ScratchFolder, file));
+                AddNote($"The user undid your changes to these files: {string.Join(", ", shown)}. "
+                    + "Read them again before you use or change them.");
+            }
+            Save(includingChat: true);
+        }
+
+        lock (_gate) _isRunning = false;
+        RaiseListItemChanged();
+        return result;
     }
 
     /// <summary>All folders the chat can write in, apart from the scratch folder.</summary>

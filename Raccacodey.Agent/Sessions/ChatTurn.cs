@@ -34,8 +34,23 @@ public sealed class ChatTurn
     public TurnActivity Activity { get; internal set; } = TurnActivity.ProcessingPrompt;
 
     /// <summary>Whether the turn can carry on without a new message. A stopped turn can't, because
-    /// the history can then end with part of a reply.</summary>
-    public bool CanContinue => Status is TurnStatus.RoundTripLimitReached or TurnStatus.Failed;
+    /// the history can then end with part of a reply. An undone one can't either.</summary>
+    public bool CanContinue => !IsUndone && Status is TurnStatus.RoundTripLimitReached or TurnStatus.Failed;
+
+    /// <summary>The real paths of the files that the turn changed, in the order it first did. Those in
+    /// the scratch folder aren't included.</summary>
+    public IReadOnlyList<string> ChangedFiles =>
+        [.. Changes.Select(change => change.Path).Distinct(StringComparer.FromComparison(WriteRules.PathComparison))];
+
+    /// <summary>Whether the files are back as they were before the turn.</summary>
+    public bool IsUndone { get; internal set; }
+
+    /// <summary>Whether <see cref="LiveChat.UndoAsync"/> can undo the turn, while the chat isn't
+    /// running.</summary>
+    public bool CanUndo => !IsUndone && Status != TurnStatus.Running && Changes.Any();
+
+    /// <summary>What the turn did to files, oldest first.</summary>
+    internal IEnumerable<FileChange> Changes => Items.OfType<ToolCallItem>().Select(call => call.Change).OfType<FileChange>();
 
     /// <summary>The last item. Unlike <see cref="Items"/> this copies nothing, which matters because
     /// it is needed for every token.</summary>
