@@ -232,7 +232,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Add `ServerProbe` from `EndpointHealthService`, with the URL rules and messages above.
   - Test each URL rule, a refused connection, a timeout, 401, 404, a page that isn't JSON, an empty model list, and each context size source.
 
-- [ ] **6. Read-only tools**
+- [x] **6. Read-only tools** (9261e9d)
   - Add `ITool`, `ToolContext`, `ToolResult`, `ToolSet` (a lookup by name that refuses duplicates), `ToolArguments`, `ToolPaths`, `FileProbe`, `FileSearch` and the four tools, with the changes listed under [Tools](#tools).
   - Copy the `read_file` and `list_directory` tests. Write new ones for `find_files`, `grep`, paths, output limits and quoted numbers.
   - Test that a search ends when a folder links to its own parent. Use a junction on Windows, since creating a symbolic link there needs extra rights.
