@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using Raccacodey.Agent.Tests.Storage;
 using Raccacodey.Agent.Tools;
 
 namespace Raccacodey.Agent.Tests.Tools;
@@ -6,42 +6,22 @@ namespace Raccacodey.Agent.Tests.Tools;
 /// <summary>Searches in a folder that has a link to its own parent.</summary>
 public class FolderLinkTests : ToolTests
 {
-    private string _link = null!;
+    private FolderLink _link = null!;
 
     [SetUp]
     public void CreateLink()
     {
         WriteFile("sub/a.txt", "needle");
-        _link = Path.Combine(WorkingFolder, "sub", "loop");
-
-        if (OperatingSystem.IsWindows())
-        {
-            // A symbolic link needs extra rights on Windows. A junction doesn't.
-            var start = new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{_link}\" \"{WorkingFolder}\"")
-            {
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-            };
-            using var process = Process.Start(start)!;
-            process.StandardOutput.ReadToEnd();
-            process.WaitForExit();
-        }
-        else
-        {
-            Directory.CreateSymbolicLink(_link, WorkingFolder);
-        }
+        _link = new FolderLink(Path.Combine(WorkingFolder, "sub", "loop"), WorkingFolder);
 
         // The link works, so a search that followed it would find the file again.
-        Assert.That(File.Exists(Path.Combine(_link, "sub", "loop", "sub", "a.txt")), Is.True);
+        Assert.That(File.Exists(Path.Combine(_link.Path, "sub", "loop", "sub", "a.txt")), Is.True);
     }
 
     /// <summary>Removes only the link. This runs before the base class deletes the folders, so
     /// deleting them can't follow it.</summary>
     [TearDown]
-    public void DeleteLink()
-    {
-        if (Directory.Exists(_link)) Directory.Delete(_link, recursive: false);
-    }
+    public void DeleteLink() => _link.Dispose();
 
     [Test]
     public async Task FindFilesEndsAndFindsEachFileOnce()
