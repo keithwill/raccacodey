@@ -254,7 +254,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Add `ChangedFiles`, `IsUndone`, `UndoAsync` and the note.
   - Test: every row of the table under [Undo](#undo), a file created and then edited, a deleted file whose folder is gone too, undoing the newest turn and then the one before, undoing only the older of two turns on one file, a file that is open elsewhere and then trying again, a missing copy, a change that didn't finish, a path that now leads through a link, a running chat, a failed turn that can't be continued afterwards, and an undone turn after a restart.
 
-- [ ] **9. Undo on screen**
+- [x] **9. Undo on screen** (e36095d)
   - Add the end of a turn with the changed files and Undo, the dialog, and a message for files that couldn't be put back. Add the sentence about scratch files to `DeleteDialog`.
   - Done when, in the running app, `write` then Undo removes the file, `write` twice then undoing the first asks, a file changed in another editor asks, and Cancel changes nothing.
 
