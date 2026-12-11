@@ -201,7 +201,7 @@ If that fails too, the turn fails with "The chat couldn't be summarized.", with 
 
 Each step is one commit. All tests pass at the end of every step, and the build gives no warnings. The integration tests to run are those of the table in `CLAUDE.md`, named here by their number.
 
-- [ ] **1. The context size field**
+- [x] **1. The context size field** (9f75c18)
   - Add `ServerSettings.ContextSize` and its range, the order of the two sizes in `LiveChat`, asking in every run, and the field in `ServerForm`.
   - `ContextSize_IsAskedForWithoutWaiting` expects one question for two messages. Change that on purpose.
   - Add `--context <tokens>` and `--no-context-size` to `tools/fake-server.cs`. The first sets what `/props` reports, and the second makes it report nothing.
