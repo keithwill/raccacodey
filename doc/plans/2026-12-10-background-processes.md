@@ -174,7 +174,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Test on Windows, in each installed shell: a timeout and Stop with `sleep 60; echo x` and `sleep 60 | cat` in Git Bash, also in a command over 8,000 bytes, leave nothing running. What a command leaves behind when it ends normally goes on. `HasRunning` is right before and after.
   - Test `endsWithApp` by closing the group while something is running.
 
-- [ ] **2. The output of a process**
+- [x] **2. The output of a process** (47290ac)
   - Give `TerminalText` a delegate and its unfinished line. Share starting the shell and reading the streams between `CommandRunner` and what comes in step 3. Add `ProcessOutput`, and the `processes` folder in `AppPaths`.
   - Test: the last 100,000 characters, an emoji at the cut, unfinished lines in both streams, a third file that removes the first, a file that is being read at that moment, a name with `/`, `:` or only dots, `con`, a folder that can't be written, and `grep` finding a line that was just written. The tests of `CommandOutput` and `TerminalText` pass as before. The limit of 10 MB can be set in tests.
 
