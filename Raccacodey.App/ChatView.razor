@@ -6,8 +6,8 @@
     <header>
         <h1>@Chat.Title</h1>
         <FolderMenu Chat="Chat" />
-        <MudTooltip Text="Server settings">
-            <MudIconButton Icon="@Icons.Material.Outlined.Settings" OnClick="OnServerSettings" aria-label="Server settings" />
+        <MudTooltip Text="Settings">
+            <MudIconButton @ref="_settingsButton" Icon="@Icons.Material.Outlined.Settings" OnClick="OnSettings" aria-label="Settings" />
         </MudTooltip>
     </header>
 
@@ -50,6 +50,7 @@
     private static readonly TimeSpan RenderInterval = TimeSpan.FromMilliseconds(50);
 
     private ElementReference _log;
+    private MudIconButton _settingsButton = null!;
     private IReadOnlyList<ChatTurn> _turns = [];
     private ChatTurn? _turnToContinue;
     private bool _isRunning;
@@ -58,7 +59,11 @@
 
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
 
-    [Parameter] public EventCallback OnServerSettings { get; set; }
+    /// <summary>Raised by the button that opens the settings page.</summary>
+    [Parameter] public EventCallback OnSettings { get; set; }
+
+    /// <summary>For when the settings page has closed.</summary>
+    public ValueTask FocusSettingsButtonAsync() => _settingsButton.FocusAsync();
 
     protected override void OnInitialized()
     {

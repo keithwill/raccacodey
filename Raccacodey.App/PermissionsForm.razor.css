@@ -1,0 +1,30 @@
+.hint {
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+fieldset {
+    min-width: 0;
+    margin-top: 1.25rem;
+    border: 0;
+}
+
+legend {
+    margin-bottom: 0.25rem;
+    font-size: 0.875rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+label {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    width: fit-content;
+    padding: 0.125rem 0;
+    cursor: pointer;
+}
+
+input {
+    flex: none;
+    accent-color: var(--mud-palette-primary);
+}

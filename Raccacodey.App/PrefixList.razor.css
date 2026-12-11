@@ -1,0 +1,66 @@
+.prefixes {
+    margin-top: 1.25rem;
+}
+
+.title {
+    margin-bottom: 0.25rem;
+    font-size: 0.875rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.hint {
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.warning {
+    font-size: 0.75rem;
+    color: var(--mud-palette-warning);
+}
+
+ul {
+    list-style: none;
+}
+
+li {
+    padding: 0.125rem 0;
+    border-bottom: 1px solid var(--mud-palette-divider);
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+ul + .row {
+    margin-top: 0.5rem;
+}
+
+.prefix, input {
+    flex: 1;
+    min-width: 0;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.8rem;
+}
+
+.prefix {
+    overflow-wrap: anywhere;
+}
+
+input {
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    border-radius: 4px;
+    outline: 0;
+    background: none;
+    color: inherit;
+}
+
+input:focus {
+    border-color: var(--mud-palette-primary);
+}
+
+input::placeholder {
+    color: var(--mud-palette-text-secondary);
+}

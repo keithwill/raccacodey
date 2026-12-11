@@ -1,0 +1,43 @@
+@* The settings, in place of the chat. *@
+@inject IJSRuntime JS
+
+<section class="page" aria-labelledby="settings-title" tabindex="-1" @ref="_page">
+    <header>
+        <h1 id="settings-title">Settings</h1>
+        <button type="button" class="close" title="Close" aria-label="Close settings" @ref="_closeButton" @onclick="OnClose">
+            <MudIcon Icon="@Icons.Material.Filled.Close" />
+        </button>
+    </header>
+
+    <div class="scroller">
+        <div class="sections">
+            <section aria-labelledby="settings-server">
+                <h2 id="settings-server">Server</h2>
+                <ServerForm />
+            </section>
+            <section aria-labelledby="settings-permissions">
+                <h2 id="settings-permissions">Permissions</h2>
+                <PermissionsForm />
+            </section>
+            <section aria-labelledby="settings-prompt">
+                <h2 id="settings-prompt">System prompt</h2>
+                <SystemPromptForm />
+            </section>
+        </div>
+    </div>
+</section>
+
+@code {
+    private ElementReference _page;
+    private ElementReference _closeButton;
+
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await JS.InvokeVoidAsync("raccacodeySettings.closeOnEscape", _closeButton);
+        // The page and not its first field, because most visits aren't about the server.
+        await _page.FocusAsync();
+    }
+}

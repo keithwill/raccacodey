@@ -1,4 +1,4 @@
-@* Used both as the first-run screen and in ServerDialog. *@
+@* Used both on the first run and in the settings page. *@
 @implements IDisposable
 @inject ServerProbe Probe
 @inject SettingsStore Settings
@@ -39,10 +39,7 @@
     }
 
     <div class="actions">
-        @if (OnCancel.HasDelegate)
-        {
-            <MudButton OnClick="OnCancel">Cancel</MudButton>
-        }
+        <span class="status" role="status">@(_wasSaved && Entered == _saved ? "Saved." : null)</span>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync"
                    Disabled="@(_connecting || SavableUrl is null)">
             @(_result is { Success: false, Url: not null } ? "Save anyway" : "Save")
@@ -58,6 +55,7 @@
     private string? _model;
     private bool _connecting;
     private string? _saveError;
+    private bool _wasSaved;
 
     // What Connect found for the URL and API key in the fields. Null when they have changed since.
     private ConnectResult? _result;
@@ -65,15 +63,15 @@
     /// <summary>Raised after the settings have been saved.</summary>
     [Parameter] public EventCallback OnSaved { get; set; }
 
-    /// <summary>There is a Cancel button only when this is set.</summary>
-    [Parameter] public EventCallback OnCancel { get; set; }
-
     /// <summary>Null when there is nothing to save yet. What was typed can lack the http:// or the /v1
     /// that is needed, so only a URL from Connect can be saved, or the one that already is.</summary>
     private string? SavableUrl =>
         _result is not null ? _result.Url
         : _saved is not null && _url.Trim() == _saved.Url && ApiKey == _saved.ApiKey ? _saved.Url
         : null;
+
+    /// <summary>What Save would save.</summary>
+    private ServerSettings? Entered => SavableUrl is { } url ? new(url, ApiKey, NullIfBlank(_model)) : null;
 
     private string? ApiKey => NullIfBlank(_apiKey);
 
@@ -139,11 +137,10 @@
 
     private async Task SaveAsync()
     {
-        if (SavableUrl is not { } url) return;
+        if (Entered is not { } server) return;
 
         try
         {
-            var server = new ServerSettings(url, ApiKey, NullIfBlank(_model));
             Settings.Update(settings => settings with { Server = server });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -152,6 +149,10 @@
             return;
         }
 
+        // The form stays open in the settings page, so it goes on from here.
+        _saved = server;
+        _url = server.Url;
+        _wasSaved = true;
         _saveError = null;
         await OnSaved.InvokeAsync();
     }

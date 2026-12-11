@@ -3,6 +3,20 @@
     height: 100vh;
 }
 
+main {
+    /* The settings page is placed in it. */
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+
+.chat-area {
+    display: flex;
+    height: 100%;
+    /* Keeps everything in the chat below the settings page. */
+    isolation: isolate;
+}
+
 .first-run {
     max-width: 32rem;
     margin: 0 auto;

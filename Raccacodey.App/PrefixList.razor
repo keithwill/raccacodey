@@ -1,0 +1,142 @@
+@* The prefixes of commands that are always allowed, with adding, editing and removing. *@
+<div class="prefixes" role="group" aria-labelledby="prefixes-title">
+    <div id="prefixes-title" class="title">Always allow commands that start with</div>
+
+    @if (Prefixes.Count == 0)
+    {
+        <div class="hint">Nothing yet. “Always allow” in a question about a command adds to this list too.</div>
+    }
+    <ul>
+        @foreach (var prefix in Prefixes)
+        {
+            <li @key="prefix">
+                @if (prefix == _edited)
+                {
+                    @* Escape stops editing and doesn't close the page. *@
+                    <form class="row" data-own-escape @onsubmit="SaveEdited">
+                        <input type="text" @ref="_editField" @bind="_editText" @bind:event="oninput" @onkeydown="OnEditKeyDown"
+                               aria-label="Prefix" spellcheck="false" autocomplete="off" />
+                        <MudButton Size="Size.Small" OnClick="StopEditing">Cancel</MudButton>
+                        <MudButton Size="Size.Small" ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary"
+                                   Disabled="!CanSave(_editText, prefix)">Save</MudButton>
+                    </form>
+                    @Warning(_editText, prefix)
+                }
+                else
+                {
+                    var shown = CommandText.Show(prefix);
+                    <div class="row">
+                        <span class="prefix">@shown</span>
+                        <MudIconButton @ref="_editButtons[prefix]" Icon="@Icons.Material.Outlined.Edit" Size="Size.Small"
+                                       OnClick="() => Edit(prefix)" title="Edit" aria-label="@($"Edit {shown}")" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small"
+                                       OnClick="() => RemoveAndMoveOn(prefix)" title="Remove" aria-label="@($"Remove {shown}")" />
+                    </div>
+                    @if (CommandPrefix.Normalize(prefix) is null)
+                    {
+                        <div class="warning">This isn't valid, so it is ignored. Only plain words work here.</div>
+                    }
+                    else
+                    {
+                        @Warning(prefix, prefix)
+                    }
+                }
+            </li>
+        }
+    </ul>
+
+    <form class="row" @onsubmit="Add">
+        <input type="text" @ref="_newField" @bind="_newText" @bind:event="oninput" placeholder="For example: dotnet build"
+               aria-label="New prefix" spellcheck="false" autocomplete="off" />
+        <MudButton Size="Size.Small" ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Disabled="!CanSave(_newText, null)">Add</MudButton>
+    </form>
+    @Warning(_newText, null)
+</div>
+
+@code {
+    private readonly Dictionary<string, MudIconButton> _editButtons = [];
+    private ElementReference _editField;
+    private ElementReference _newField;
+    private string? _edited;
+    private string _editText = "";
+    private string _newText = "";
+
+    // Runs after the next render, when the element is there.
+    private Func<ValueTask>? _focus;
+
+    [Parameter, EditorRequired] public IReadOnlyList<string> Prefixes { get; set; } = [];
+
+    /// <summary>Gets a valid prefix, and the one it replaces or null. Returns whether it was saved, and
+    /// says itself why not.</summary>
+    [Parameter, EditorRequired] public Func<string, string?, bool> Save { get; set; } = null!;
+
+    /// <summary>Returns whether the prefix was removed, like <see cref="Save"/>.</summary>
+    [Parameter, EditorRequired] public Func<string, bool> Remove { get; set; } = null!;
+
+    private bool IsRepeated(string valid, string? replaced) => valid != replaced && Prefixes.Contains(valid);
+
+    private bool CanSave(string text, string? replaced) =>
+        CommandPrefix.Normalize(text) is { } valid && !IsRepeated(valid, replaced);
+
+    private RenderFragment Warning(string text, string? replaced) =>
+        @<div class="warning" role="status">@GetWarning(text, replaced)</div>;
+
+    private string? GetWarning(string text, string? replaced) => CommandPrefix.Normalize(text) switch
+    {
+        null when string.IsNullOrWhiteSpace(text) => null,
+        null => "Only plain words work here, without quotes, variables or wildcards.",
+        var valid when IsRepeated(valid, replaced) => "This is in the list already.",
+        var valid when CommandPrefix.IsBroad(valid) => "This allows nearly anything.",
+        _ => null,
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus is not { } focus) return;
+        _focus = null;
+        await focus();
+    }
+
+    // Enter submits a form even where the button hasn't been turned off yet.
+    private void Add()
+    {
+        if (CanSave(_newText, null) && Save(_newText, null)) _newText = "";
+        _focus = () => _newField.FocusAsync();
+    }
+
+    private void Edit(string prefix)
+    {
+        _edited = prefix;
+        _editText = prefix;
+        _focus = () => _editField.FocusAsync();
+    }
+
+    private void OnEditKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape" && !e.IsComposing) StopEditing();
+    }
+
+    private void StopEditing() => EndEdit(_edited);
+
+    private void SaveEdited()
+    {
+        if (_edited is null || !CanSave(_editText, _edited) || !Save(_editText, _edited)) return;
+        EndEdit(CommandPrefix.Normalize(_editText));
+    }
+
+    private void EndEdit(string? shownPrefix)
+    {
+        _edited = null;
+        _focus = () => shownPrefix is not null && _editButtons.TryGetValue(shownPrefix, out var button)
+            ? button.FocusAsync()
+            : ValueTask.CompletedTask;
+    }
+
+    private void RemoveAndMoveOn(string prefix)
+    {
+        if (!Remove(prefix)) return;
+        _editButtons.Remove(prefix);
+        // The button that had the focus is gone.
+        _focus = () => _newField.FocusAsync();
+    }
+}

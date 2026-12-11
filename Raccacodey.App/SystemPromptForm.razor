@@ -1,0 +1,47 @@
+@* The text at the start of the system prompt. *@
+@inject SettingsStore Settings
+@inject ISnackbar Snackbar
+
+<MudTextField T="string" Value="_text" ValueChanged="SetText" Immediate="true" Lines="8" Sizing="InputSizing.Auto" MaxLines="20"
+              Label="Text at the start" Variant="Variant.Outlined" spellcheck="false" />
+<div class="hint">
+    Only new chats use this. The folders, the shell and the working folder's AGENTS.md are always added after it.
+</div>
+
+<div class="actions">
+    <span class="status" role="status">@(IsChanged ? "Not saved yet." : _wasSaved ? "Saved." : null)</span>
+    <MudButton OnClick="() => SetText(SystemPrompt.BuiltInText)">Use the built-in text</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save">Save</MudButton>
+</div>
+
+@code {
+    private string _text = "";
+    private bool _wasSaved;
+
+    private bool IsChanged => Settings.Current.WithSystemPrompt(_text).SystemPrompt != SavedText;
+
+    // The file can have blank text, which counts as none.
+    private string? SavedText => Settings.Current.WithSystemPrompt(Settings.Current.SystemPrompt).SystemPrompt;
+
+    protected override void OnInitialized() => ShowSaved();
+
+    private void SetText(string? text) => _text = text ?? "";
+
+    private void ShowSaved() => _text = SavedText ?? SystemPrompt.BuiltInText;
+
+    private void Save()
+    {
+        try
+        {
+            Settings.Update(settings => settings.WithSystemPrompt(_text));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Snackbar.Add($"The settings can't be saved. Details: {ex.Message}", Severity.Error);
+            return;
+        }
+        _wasSaved = true;
+        // Blank text has become the built-in one.
+        ShowSaved();
+    }
+}

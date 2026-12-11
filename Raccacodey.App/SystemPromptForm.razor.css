@@ -1,0 +1,19 @@
+.hint {
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 1rem;
+}
+
+.status {
+    font-size: 0.875rem;
+    color: var(--mud-palette-text-secondary);
+}

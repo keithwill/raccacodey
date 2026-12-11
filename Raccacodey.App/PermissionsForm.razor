@@ -1,0 +1,100 @@
+@* What the agent can do without asking, and the shell. Everything here is saved at once. *@
+@implements IDisposable
+@inject SettingsStore Settings
+@inject ShellResolver Shells
+@inject ISnackbar Snackbar
+
+@* The key makes new elements after a save that failed, because the browser has changed the old ones. *@
+<div @key="_failedSaves">
+    <MudSwitch T="bool" Value="Permissions.AskBeforeEdits" ValueChanged="SetAskBeforeEdits" Color="Color.Primary"
+               Label="Ask before edits" Class="ml-n3" />
+    <div class="hint">Shows each change to a file in the chat's folders before it is made.</div>
+
+    <fieldset>
+        <legend>Commands</legend>
+        <label>
+            <input type="radio" name="settings-commands" checked="@(!Permissions.AllowAllCommands)" @onchange="() => SetAllowAllCommands(false)" />
+            <span>Ask unless allowed</span>
+        </label>
+        <label>
+            <input type="radio" name="settings-commands" checked="@Permissions.AllowAllCommands" @onchange="() => SetAllowAllCommands(true)" />
+            <span>Allow everything</span>
+        </label>
+        @if (Permissions.AllowAllCommands)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true">
+                The model can run any command without asking, also one that deletes files or sends them somewhere.
+                Commands aren't limited to the chat's folders, and Undo doesn't cover them.
+            </MudAlert>
+        }
+    </fieldset>
+
+    <fieldset>
+        <legend>Shell that commands run in</legend>
+        @if (IsShellGone)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true">
+                The shell that was chosen here isn't installed any more. Commands run in @Shells.Resolve(Shell).Name.
+            </MudAlert>
+        }
+        <label>
+            <input type="radio" name="settings-shell" checked="@(Shell is null)" @onchange="() => SetShell(null)" />
+            <span>Automatic (@Shells.Resolve(null).Name)</span>
+        </label>
+        @foreach (var shell in Shells.Installed)
+        {
+            <label>
+                <input type="radio" name="settings-shell" checked="@(Shell == shell.Kind)" @onchange="() => SetShell(shell.Kind)" />
+                <span>@shell.Name</span>
+            </label>
+        }
+    </fieldset>
+</div>
+
+<PrefixList Prefixes="Permissions.GetPrefixes()" Save="SavePrefix" Remove="RemovePrefix" />
+
+@code {
+    private int _failedSaves;
+
+    private PermissionSettings Permissions => Settings.Current.Permissions ?? new PermissionSettings();
+
+    private ShellKind? Shell => Settings.Current.Shell;
+
+    private bool IsShellGone => Shell is { } chosen && Shells.Resolve(chosen).Kind != chosen;
+
+    protected override void OnInitialized() => Settings.Changed += OnSettingsChanged;
+
+    // Raised on any thread, also on that of a running turn when a question saves prefixes. InvokeAsync
+    // can wait for the window's thread, which the turn must not.
+    private void OnSettingsChanged() => _ = Task.Run(() => InvokeAsync(StateHasChanged));
+
+    private void SetAskBeforeEdits(bool value) => Update(permissions => permissions with { AskBeforeEdits = value });
+
+    private void SetAllowAllCommands(bool value) => Update(permissions => permissions with { AllowAllCommands = value });
+
+    private void SetShell(ShellKind? shell) => Update(settings => settings with { Shell = shell });
+
+    private bool SavePrefix(string prefix, string? replaced) => Update(permissions => permissions.WithPrefix(prefix, replaced));
+
+    private bool RemovePrefix(string prefix) => Update(permissions => permissions.WithoutPrefix(prefix));
+
+    private bool Update(Func<PermissionSettings, PermissionSettings> change) =>
+        Update(settings => settings with { Permissions = change(settings.Permissions ?? new PermissionSettings()) });
+
+    private bool Update(Func<AppSettings, AppSettings> change)
+    {
+        try
+        {
+            Settings.Update(change);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _failedSaves++;
+            Snackbar.Add($"The settings can't be saved. Details: {ex.Message}", Severity.Error);
+            return false;
+        }
+    }
+
+    public void Dispose() => Settings.Changed -= OnSettingsChanged;
+}

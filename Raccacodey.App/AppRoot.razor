@@ -1,5 +1,4 @@
 @inject ChatManager Chats
-@inject IDialogService Dialogs
 @inject IJSRuntime JS
 @inject SettingsStore Settings
 
@@ -20,31 +19,53 @@
 else
 {
     <div class="screen">
-        <Sidebar @bind-Chat="_chat" />
-        <ChatView @key="_chat.Id" Chat="_chat" OnServerSettings="ShowServerDialogAsync" />
+        <Sidebar Chat="_chat" ChatChanged="ShowChat" />
+        <main>
+            @* The chat stays rendered under the settings, so that text typed in the composer isn't lost.
+               While it is inert, neither the keyboard nor a screen reader gets to it. *@
+            <div class="chat-area" inert="@_showsSettings">
+                <ChatView @key="_chat.Id" @ref="_chatView" Chat="_chat" OnSettings="() => _showsSettings = true" />
+            </div>
+            @if (_showsSettings)
+            {
+                <SettingsPage OnClose="CloseSettings" />
+            }
+        </main>
     </div>
 }
 
 @code {
     // The chat on screen. The others go on without being shown.
     private LiveChat _chat = null!;
+    private ChatView? _chatView;
+    private bool _showsSettings;
+    private bool _focusSettingsButton;
 
     protected override void OnInitialized() => _chat = Chats.Create();
 
-#if !DEBUG
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+#if !DEBUG
         if (firstRender) await JS.InvokeVoidAsync("raccacodeyMenu.removePageMenu");
-    }
 #endif
+        // Only now, because an inert button can't have the focus.
+        if (_focusSettingsButton && _chatView is not null)
+        {
+            _focusSettingsButton = false;
+            await _chatView.FocusSettingsButtonAsync();
+        }
+    }
 
-    private async Task ShowServerDialogAsync()
+    // Also raised for the chat that is already on screen.
+    private void ShowChat(LiveChat chat)
     {
-        // Neither a click beside the dialog nor Escape closes it, so they can't lose what was typed.
-        // With CloseOnEscapeKey, Escape in the open list of models would close the dialog too.
-        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false };
-        var dialog = await Dialogs.ShowAsync<ServerDialog>("Server settings", options);
-        // Waiting makes this component render again, now with the new settings.
-        await dialog.Result;
+        _chat = chat;
+        _showsSettings = false;
+    }
+
+    private void CloseSettings()
+    {
+        _showsSettings = false;
+        _focusSettingsButton = true;
     }
 }
