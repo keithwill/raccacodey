@@ -191,7 +191,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Test the notes: each of the three, a process that another chat stopped, a restarted one, no note after a tool has said it, a note only once, a chat from step 3, and that the notes aren't in the title or the shown message.
   - Test deleting a chat with a process in its scratch folder, in a folder below it, and one elsewhere that goes on.
 
-- [ ] **5. Processes on screen**
+- [x] **5. Processes on screen** (63785d3)
   - Register the manager and the tools, and stop all processes in `ConfigureBeforeDispose`. Add the page with its shared frame, the sidebar button, the cards, the text of the question and the dialog.
   - Add words to `tools/fake-server.cs`, and list them in its top comment: `server` (a line every second without end, after an unfinished line on the error stream), `crash` (ends with exit code 3 after 10 seconds), `window` (`winver`, only on Windows), `processes` (`get_process_output` without a name), `log` (that of `server`) and `halt` (stops `server`). Words are found anywhere in a message, so check them against those that are there.
   - Done when, in the running app:
