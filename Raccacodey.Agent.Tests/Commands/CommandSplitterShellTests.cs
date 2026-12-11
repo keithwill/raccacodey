@@ -83,9 +83,9 @@ public class CommandSplitterShellTests
         Assert.That(calling, Is.GreaterThan(500));
     }
 
-    /// <summary>Bash reads its arguments in its own way on Windows, so a command could be another one by the
-    /// time it is looked at. A script that Bash reads first writes down what it got, and ends before
-    /// anything of the command runs. If it didn't, the limits of the check above would still hold.</summary>
+    /// <summary>Git Bash changes its arguments when Windows starts it, so a command could be another one by
+    /// the time it is looked at. A script that Bash reads first writes down what it got, and ends
+    /// before anything of the command runs. If it didn't, the limits of the check above would still hold.</summary>
     [Test]
     public async Task CommandsReachBashUnchanged()
     {
@@ -95,11 +95,8 @@ public class CommandSplitterShellTests
             shell = shell with { Path = Path.GetFullPath(@"..\..\usr\bin\bash.exe", shell.Path) };
         using var folder = new TemporaryFolder();
         using var empty = new TemporaryFolder();
-        var script = folder.WriteFile("start.sh", "mapfile -d '' args < /proc/$$/cmdline; printf '[%s]' \"${args[-1]}\"; exit");
-        // One without a space isn't put in quotes, and can lose its own. No prefix covers it then, because
-        // the word that has the quotes is the name of the program.
-        var commands = Accepted(ShellSyntax.Bash, BashPieces, 2_000, command => IsHarmless(command) && command.Contains(' '))
-            .Take(150).ToList();
+        var script = folder.WriteFile("start.sh", "printf '[%s]' \"$BASH_EXECUTION_STRING\"; exit");
+        var commands = Accepted(ShellSyntax.Bash, BashPieces, 2_000, IsHarmless).Take(150).ToList();
 
         var differences = new List<string?>();
         var path = Environment.GetEnvironmentVariable("PATH");

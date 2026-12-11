@@ -110,6 +110,59 @@ public class CommandRunnerTests(ShellKind kind)
             Is.EqualTo("""a  'b' c "d"  e"""));
     }
 
+    [TestCase(@"\ \\ \\\; \\\\ C:\a\")]
+    [TestCase(@""" \"" \\"" """" '""' \")]
+    [TestCase(@"' 'a' ''b'' \' `c`")]
+    [TestCase("* ? [a-z]* {a,b} ~ @a $HOME %PATH% !! ^")]
+    [TestCase("é → 日本 😀 “a” \u00A0\u200B.")]
+    [TestCase("\ta  b \n# c\n\n#\td\\\\\n# e")]
+    public async Task CommandReachesTheShellUnchanged(string text)
+    {
+        Assert.That((await RunAsync(Write(text))).Output, Is.EqualTo(text));
+    }
+
+    /// <summary>Git Bash gets a command in another way from 8,000 bytes on.</summary>
+    [TestCase(900)]
+    [TestCase(1_100)]
+    [TestCase(3_500)]
+    [TestCase(12_000)]
+    public async Task LongCommandReachesTheShellUnchanged(int count)
+    {
+        // Windows allows 32,767 characters in a command line.
+        if (IsPowerShell && count > 3_500) Assert.Ignore("Too long for PowerShell.");
+        var text = string.Concat(Enumerable.Repeat(@"a\\ 'b' ", count)) + "end";
+
+        var output = (await RunAsync(Write(text))).Output;
+
+        var saved = Path.Combine(_folder.Path, "output", "command-1.txt");
+        if (File.Exists(saved)) output = File.ReadAllText(saved).TrimEnd();
+        Assert.That(output == text, Is.True);
+    }
+
+    [Test]
+    public async Task LongCommand_HasItsExitCodeAndNoInput()
+    {
+        var program = OperatingSystem.IsWindows() && IsPowerShell ? "findstr x" : "grep x";
+
+        var result = await RunAsync($"{program}; echo done; {Exit7} # {new string('x', 10_000)}");
+
+        Assert.That(result, Is.EqualTo(new CommandResult(7, "done", IsStillWriting: false)));
+    }
+
+    [Test]
+    public async Task OnlyBashReadsItsCommand()
+    {
+        if (IsPowerShell) Assert.Ignore("These commands are for Bash.");
+        _folder.WriteFile("a.txt", "echo wrong");
+
+        Assert.That((await RunAsync(@"echo \\\;echo")).Output, Is.EqualTo(@"\;echo"));
+        // Without a space or a double quote.
+        Assert.That((await RunAsync("printf${IFS}%s${IFS}'$NO_COLOR'")).Output, Is.EqualTo("$NO_COLOR"));
+        // Not the content of the file.
+        Assert.That((await RunAsync("@a.txt")).Output, Does.Contain("@a.txt").And.Not.Contain("wrong"));
+        Assert.That((await RunAsync("~/gone")).ExitCode, Is.EqualTo(127));
+    }
+
     [Test]
     public async Task CommentAtTheEnd()
     {
@@ -252,6 +305,10 @@ public class CommandRunnerTests(ShellKind kind)
                 gone, "echo a", _folder.Path, _folder.Path, TimeSpan.FromMinutes(1), CancellationToken.None),
             Throws.InstanceOf<Win32Exception>());
     }
+
+    /// <summary>A command that writes the text, which is in it as it is.</summary>
+    private string Write(string text) =>
+        IsPowerShell ? $"[Console]::Write(@'\n{text}\n'@)" : $"cat <<'END'\n{text}\nEND";
 
     /// <summary>A program, so that there is something to kill besides the shell.</summary>
     private string LongWait => OperatingSystem.IsWindows() && IsPowerShell ? "ping -n 60 127.0.0.1 > $null" : "sleep 60";

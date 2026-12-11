@@ -19,6 +19,16 @@ internal static class CommandRunner
     /// <summary>How long to wait for the rest of the output once the shell has ended.</summary>
     private static readonly TimeSpan OutputTimeout = TimeSpan.FromSeconds(2);
 
+    /// <summary>The longest command, in bytes of UTF-8, that Git Bash gets as an argument. It cuts off longer
+    /// arguments without an error, from about 8,180 bytes.</summary>
+    private const int MaxGitBashArgument = 8_000;
+
+    /// <summary>Runs a longer command, which comes through standard input and is read up to the end, so the
+    /// command itself gets no input. It can see its own text in <c>$REPLY</c>, but its programs can't. This
+    /// isn't used for every command, because a timeout or Stop then doesn't reach a program of Git Bash
+    /// that comes last, such as <c>sleep</c>.</summary>
+    private const string RunCommandFromInput = "read -r -d ''; eval -- \"$REPLY\"";
+
     /// <summary>Throws <see cref="Win32Exception"/> if the shell can't be started, and
     /// <see cref="OperationCanceledException"/> if it was stopped. On a timeout or when stopped, the
     /// shell and what it started are killed. A process whose parent has already ended isn't
@@ -44,7 +54,9 @@ internal static class CommandRunner
             process.Dispose();
             throw;
         }
-        process.StandardInput.Close();
+
+        // Not awaited, so that a shell that doesn't read can't hold up the timeout. It ends with the shell.
+        _ = SendInputAsync(process.StandardInput.BaseStream, IsSentAsInput(shell, command) ? command : "");
 
         var capture = new Capture(scratchFolder);
         var reading = Task.WhenAll(
@@ -95,11 +107,45 @@ internal static class CommandRunner
         };
         start.Environment["NO_COLOR"] = "1";
 
+        if (shell.Kind == ShellKind.GitBash)
+        {
+            start.Arguments = "-c -- " + QuoteForGitBash(IsSentAsInput(shell, command) ? RunCommandFromInput : command);
+            return start;
+        }
+
         string[] arguments = shell.IsPowerShell
             ? ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WrapForPowerShell(command)]
             : ["-c", command];
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         return start;
+    }
+
+    private static bool IsSentAsInput(Shell shell, string command) =>
+        shell.Kind == ShellKind.GitBash && Encoding.UTF8.GetByteCount(command) > MaxGitBashArgument;
+
+    /// <summary>Git Bash doesn't split its command line like other Windows programs, for which
+    /// <see cref="ProcessStartInfo.ArgumentList"/> is made. It turns every <c>\\</c> in quotes into
+    /// <c>\</c>, and without quotes around the argument it also takes away single quotes and expands
+    /// wildcards. Another command could run than the one that was shown.</summary>
+    private static string QuoteForGitBash(string argument) =>
+        $"""
+        "{argument.Replace(@"\", @"\\").Replace("\"", "\\\"")}"
+        """;
+
+    /// <summary>Writes the text and closes the input.</summary>
+    private static async Task SendInputAsync(Stream input, string text)
+    {
+        try
+        {
+            await using (input.ConfigureAwait(false))
+            {
+                await input.WriteAsync(Encoding.UTF8.GetBytes(text)).ConfigureAwait(false);
+            }
+        }
+        catch (IOException)
+        {
+            // The shell has ended before it read everything.
+        }
     }
 
     /// <summary>Without these lines, PowerShell garbles text that isn't ASCII and turns every failing exit
