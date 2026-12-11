@@ -48,6 +48,7 @@ internal static class Program
             builder.Services.AddSingleton<ITool, WriteFileTool>();
             builder.Services.AddSingleton<ITool, EditFileTool>();
             builder.Services.AddSingleton<ITool, DeleteFileTool>();
+            builder.Services.AddSingleton<ITool, RunCommandTool>();
             builder.Services.AddSingleton<ToolSet>();
             builder.Services.AddSingleton<ShellResolver>();
             builder.Services.AddSingleton<ChatStore>();

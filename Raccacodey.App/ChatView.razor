@@ -28,9 +28,14 @@
         </div>
     }
 
-    @if (Chat.Question is WriteQuestion question)
+    @switch (Chat.Question)
     {
-        <WriteQuestionView @key="question" Question="question" />
+        case WriteQuestion question:
+            <WriteQuestionView @key="question" Question="question" />
+            break;
+        case CommandQuestion question:
+            <CommandQuestionView @key="question" Question="question" ChatFolder="@(Chat.Folder ?? Chat.ScratchFolder)" />
+            break;
     }
 
     <ChatComposer Chat="Chat" />

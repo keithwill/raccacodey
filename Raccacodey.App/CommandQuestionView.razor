@@ -1,0 +1,84 @@
+@* Asks whether a command can run. Give it the question as its @key, so that the next question starts with
+   its own prefixes. Like WriteQuestionView it mustn't take the focus. *@
+<div class="question" role="group" aria-label="Question about a command">
+    <div class="content">
+        <div>The model wants to run a command:</div>
+        <CommandTextView Command="@Question.Command" Marked="Question.Uncovered" />
+        @if (Path.GetRelativePath(ChatFolder, Question.WorkingDirectory) != ".")
+        {
+            <div class="directory">in <span class="path">@CommandText.Show(Question.WorkingDirectory)</span></div>
+        }
+        @if (Question.RunOnceReason is { } reason)
+        {
+            <div class="hint">This can't be allowed for good. @reason</div>
+        }
+        else if (_prefixes.Length == 0)
+        {
+            <div class="hint">This can't be allowed for good, because the model suggested nothing that fits the marked parts.</div>
+        }
+        else
+        {
+            <fieldset>
+                <legend>Always allow commands that start with</legend>
+                @for (var i = 0; i < _prefixes.Length; i++)
+                {
+                    var index = i;
+                    var prefix = _prefixes[i];
+                    <input type="text" value="@prefix" @oninput="e => _prefixes[index] = (string?)e.Value ?? string.Empty"
+                           aria-label="Prefix" spellcheck="false" autocomplete="off" />
+                    @if (!string.IsNullOrWhiteSpace(prefix) && CommandPrefix.Normalize(prefix) is null)
+                    {
+                        <div class="warning">Only plain words work here, without quotes, variables or wildcards.</div>
+                    }
+                    else if (CommandPrefix.IsBroad(prefix))
+                    {
+                        <div class="warning">This allows nearly anything.</div>
+                    }
+                }
+            </fieldset>
+            @if (!CanAlwaysAllow)
+            {
+                <div class="hint">This doesn't cover all of the marked parts.</div>
+            }
+        }
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+        }
+    </div>
+    <div class="answers">
+        <input type="text" class="note" @bind="_note" @bind:event="oninput" autocomplete="off"
+               placeholder="Note to the model, if you don't run it" aria-label="Note to the model, if you don't run it" />
+        <MudButton Size="Size.Small" OnClick="() => Question.Refuse(_note)">Don't run</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="Question.RunOnce">Run once</MudButton>
+        @if (Question.RunOnceReason is null)
+        {
+            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="!CanAlwaysAllow"
+                       OnClick="AlwaysAllow">Always allow</MudButton>
+        }
+    </div>
+</div>
+
+@code {
+    private string[] _prefixes = [];
+    private string? _note;
+    private string? _error;
+
+    [Parameter, EditorRequired] public CommandQuestion Question { get; set; } = null!;
+
+    /// <summary>Where the chat's commands run unless they say otherwise.</summary>
+    [Parameter, EditorRequired] public string ChatFolder { get; set; } = "";
+
+    // An empty field is a prefix that the user doesn't want.
+    private string[] FilledPrefixes => [.. _prefixes.Where(prefix => !string.IsNullOrWhiteSpace(prefix))];
+
+    private bool CanAlwaysAllow => Question.CanAlwaysAllow(FilledPrefixes);
+
+    protected override void OnInitialized() => _prefixes = [.. Question.Prefixes];
+
+    private void AlwaysAllow()
+    {
+        // The button may not have been turned off yet.
+        if (CanAlwaysAllow) _error = Question.AlwaysAllow(FilledPrefixes);
+    }
+}

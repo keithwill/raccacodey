@@ -23,6 +23,13 @@
 //              outside the chat's folders. Each of these four ends with an answer that quotes the result
 //   error      half a sentence, then an error. The same every time, so trying again fails too
 //   slow       a word every half second, for 20 seconds
+//   compound   a call of run_command with several parts, and a suggested prefix for only one of them
+//   redirect   a command that writes command.txt in the working folder
+//   fail       a command that ends with the exit code 3, and a broad prefix
+//   output     a command with more than 12,000 characters of output
+//   wait       a command that writes a line every second, for 15 seconds
+//   command    a command with a pipe to a built-in filter, and a prefix that fits. Each of these six fits
+//              the shell that the app says it uses, and ends with an answer that quotes the result
 //   (none)     a short plain reply that quotes the message
 //
 // Words in the notes that the app puts before a message don't count.
@@ -30,6 +37,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 var apiKeyOption = Array.IndexOf(args, "--api-key");
 var apiKey = apiKeyOption >= 0 && apiKeyOption + 1 < args.Length ? args[apiKeyOption + 1] : null;
@@ -110,6 +118,26 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
         (name, send) = ("error", () => FailAsync(reply));
     else if (Has("slow"))
         (name, send) = ("slow", () => SlowAsync(reply));
+    else if (Has("compound"))
+        (name, send) = ("compound", () => RunCommandAsync("git --version; dotnet --version; hostname", "dotnet --version"));
+    else if (Has("redirect"))
+        (name, send) = ("redirect", () => RunCommandAsync("echo hello > command.txt", "echo"));
+    else if (Has("fail"))
+        (name, send) = ("fail", () => OperatingSystem.IsWindows() && UsesPowerShell()
+            ? RunCommandAsync("cmd /c \"echo This fails on purpose& exit 3\"", "cmd /c")
+            : RunCommandAsync("sh -c \"echo This fails on purpose; exit 3\"", "sh -c"));
+    else if (Has("output"))
+        (name, send) = ("output", () => UsesPowerShell()
+            ? RunCommandAsync("1..3000 | ForEach-Object { \"Line $_\" }", "ForEach-Object")
+            : RunCommandAsync("seq -f 'Line %g' 1 3000", "seq"));
+    else if (Has("wait"))
+        (name, send) = ("wait", () => UsesPowerShell()
+            ? RunCommandAsync("1..15 | ForEach-Object { \"Line $_\"; Start-Sleep 1 }", "ForEach-Object")
+            : RunCommandAsync("for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do echo \"Line $i\"; sleep 1; done", "echo"));
+    // Last, because a message can say "a command that fails".
+    else if (Has("command"))
+        (name, send) = ("command", () => RunCommandAsync(
+            $"dotnet --info 2>&1 | {(UsesPowerShell() ? "Select-String" : "grep")} Version", "dotnet --info"));
     else
         (name, send) = ("plain", () => PlainAsync(reply, messages.Count, userText));
 
@@ -124,6 +152,13 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
     }
 
     bool Has(string word) => typedText.Contains(word, StringComparison.OrdinalIgnoreCase);
+
+    Task RunCommandAsync(string command, params string[] prefixes) =>
+        CallToolAsync(reply, tool: "run_command", arguments: InPieces(new { command, prefixes }));
+
+    // The system prompt names the shell, and a note in a later message does if it has changed.
+    bool UsesPowerShell() => messages.SelectMany(m => Regex.Matches(TextOf(m), "Commands (now )?run in:? .*"))
+        .LastOrDefault()?.Value.Contains("PowerShell", StringComparison.Ordinal) ?? OperatingSystem.IsWindows();
 });
 
 await app.StartAsync();

@@ -1,0 +1,23 @@
+pre {
+    max-height: min(30vh, 300px);
+    margin: 0.1rem 0 0.5rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.8rem;
+}
+
+mark {
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--mud-palette-warning) 30%, transparent);
+    color: inherit;
+}
+
+.code {
+    margin: 0 1px;
+    padding: 0 2px;
+    border: 1px solid var(--mud-palette-error);
+    border-radius: 2px;
+    color: var(--mud-palette-error);
+}

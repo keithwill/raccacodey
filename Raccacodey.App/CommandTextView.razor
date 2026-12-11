@@ -1,0 +1,14 @@
+@* A command with its invisible characters shown as codes. *@
+<pre>@foreach (var segment in CommandText.Split(Command, Marked))
+    {
+        var style = segment.IsCode ? "code" : null;
+        @if (segment.IsMarked) { <mark class="@style">@segment.Text</mark> }
+        else { <span class="@style">@segment.Text</span> }
+    }</pre>
+
+@code {
+    [Parameter, EditorRequired] public string Command { get; set; } = "";
+
+    /// <summary>Parts of the command to mark, in their order.</summary>
+    [Parameter] public IReadOnlyList<Range> Marked { get; set; } = [];
+}
