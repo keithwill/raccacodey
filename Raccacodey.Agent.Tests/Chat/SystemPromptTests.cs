@@ -17,14 +17,34 @@ public class SystemPromptTests
     public void TearDown() => _folder.Dispose();
 
     [Test]
-    public void WithoutInstructions_EndsWithTheWorkingFolder()
+    public void WithoutInstructions_EndsWithTheFolderAndTheShell()
     {
         var sections = Build(_folder.Path).Split("\n\n");
 
-        Assert.That(sections, Has.Length.EqualTo(3));
+        Assert.That(sections, Has.Length.EqualTo(4));
         Assert.That(sections[0], Is.EqualTo("You are a coding assistant."));
         Assert.That(sections[1], Does.Contain("Markdown"));
         Assert.That(sections[2], Is.EqualTo("Working folder: " + _folder.Path.Replace(Path.DirectorySeparatorChar, '/')));
+        Assert.That(sections[3], Is.EqualTo("Commands run in: PowerShell 7"));
+    }
+
+    [Test]
+    public void EditedText_ReplacesOnlyTheBuiltInText()
+    {
+        _folder.WriteFile("AGENTS.md", "Use tabs.");
+        var builtIn = Build(_folder.Path);
+
+        var prompt = Build(_folder.Path, "\nYou write games.\n\nBe brief.\n");
+
+        Assert.That(builtIn, Does.StartWith(SystemPrompt.BuiltInText + "\n\nWorking folder: "));
+        Assert.That(prompt, Is.EqualTo("You write games.\n\nBe brief." + builtIn[SystemPrompt.BuiltInText.Length..]));
+    }
+
+    [TestCase("")]
+    [TestCase(" \n")]
+    public void BlankText_MeansTheBuiltInText(string text)
+    {
+        Assert.That(Build(_folder.Path, text), Is.EqualTo(Build(_folder.Path)));
     }
 
     [Test]
@@ -37,13 +57,15 @@ public class SystemPromptTests
         File.WriteAllText(Path.Combine(assets, "AGENTS.md"), "Use spaces.");
         var root = _folder.Path.Replace(Path.DirectorySeparatorChar, '/');
 
-        var prompt = SystemPrompt.Build(_folder.Path, [assets, tools], Path.Combine(_folder.Path, "scratch"));
+        var prompt = SystemPrompt.Build(
+            null, _folder.Path, [assets, tools], Path.Combine(_folder.Path, "scratch"), "Git Bash");
 
         Assert.That(prompt.Split("\n\n")[2..], Is.EqualTo(new[]
         {
             $"Working folder: {root}",
             $"You can also write in:\n- {root}/assets, old\n- {root}/tools",
             $"Put temporary files in: {root}/scratch",
+            "Commands run in: Git Bash",
             "Use tabs.",
         }));
     }
@@ -51,7 +73,7 @@ public class SystemPromptTests
     [Test]
     public void FolderThatDoesNotExistYet_Works()
     {
-        Assert.That(Build(Path.Combine(_folder.Path, "scratch")), Does.EndWith("/scratch"));
+        Assert.That(Build(Path.Combine(_folder.Path, "scratch")), Does.EndWith("/scratch\n\nCommands run in: PowerShell 7"));
     }
 
     [Test]
@@ -114,5 +136,6 @@ public class SystemPromptTests
     }
 
     /// <summary>For a chat that works in its scratch folder.</summary>
-    private static string Build(string folder) => SystemPrompt.Build(folder, [], folder);
+    private static string Build(string folder, string? text = null) =>
+        SystemPrompt.Build(text, folder, [], folder, "PowerShell 7");
 }

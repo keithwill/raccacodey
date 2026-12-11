@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using Photino.Blazor;
 using Photino.NET;
+using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
@@ -48,6 +49,7 @@ internal static class Program
             builder.Services.AddSingleton<ITool, EditFileTool>();
             builder.Services.AddSingleton<ITool, DeleteFileTool>();
             builder.Services.AddSingleton<ToolSet>();
+            builder.Services.AddSingleton<ShellResolver>();
             builder.Services.AddSingleton<ChatStore>();
             builder.Services.AddSingleton<ChatManager>();
             builder.Services.AddSingleton(new FolderDialog(() => mainWindow!));

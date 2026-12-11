@@ -1,6 +1,7 @@
 using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
+using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tests.Chat;
 using Raccacodey.Agent.Tools;
 using static Raccacodey.Agent.Tests.Sessions.TestChats;
@@ -221,11 +222,11 @@ public class LiveChatTests
     [Test]
     public async Task MessageSentWithoutAServer_CanBeTriedAgain()
     {
-        _chats.Server = null;
+        _chats.Settings = new AppSettings();
         await _chat.SendAsync("hi");
         Assert.That(_chat.Turns[0].Error, Does.StartWith("There is no server"));
 
-        _chats.Server = new ServerSettings("http://new/v1");
+        _chats.Settings = new AppSettings(new ServerSettings("http://new/v1"));
         _chats.Llm.EnqueueText("hello");
         await _chat.ContinueAsync();
 
@@ -239,9 +240,9 @@ public class LiveChatTests
         _chats.Llm.EnqueueText("a").EnqueueText("b");
         ServerSettings first = new("http://first/v1"), second = new("http://second/v1");
 
-        _chats.Server = first;
+        _chats.Settings = new AppSettings(first);
         await _chat.SendAsync("one");
-        _chats.Server = second;
+        _chats.Settings = new AppSettings(second);
         await _chat.SendAsync("two");
 
         Assert.That(_chats.ServersUsed, Is.EqualTo(new[] { first, second }));
@@ -270,7 +271,7 @@ public class LiveChatTests
         await _chat.SendAsync("two");
         Assert.That(asked, Is.EqualTo(1));
 
-        _chats.Server = new ServerSettings("http://silent/v1");
+        _chats.Settings = new AppSettings(new ServerSettings("http://silent/v1"));
         await _chat.SendAsync("three");
         Assert.That(_chat.MaxContextTokens, Is.Null);
     }

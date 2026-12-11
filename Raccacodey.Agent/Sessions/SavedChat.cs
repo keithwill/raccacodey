@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Raccacodey.Agent.Chat;
+using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
 
@@ -14,6 +15,8 @@ namespace Raccacodey.Agent.Sessions;
 /// <param name="AddedFolders">The chat's other folders. Null when there are none.</param>
 /// <param name="Notes">What the model will be told with the next message. Null when there is
 /// nothing.</param>
+/// <param name="Shell">The shell that the model was last told about, also in
+/// <paramref name="Notes"/>. Null in chats from before there were commands.</param>
 internal sealed record SavedSession(
     int SchemaVersion,
     Guid Id,
@@ -23,7 +26,8 @@ internal sealed record SavedSession(
     string? CustomTitle = null,
     string? Folder = null,
     IReadOnlyList<string>? AddedFolders = null,
-    IReadOnlyList<string>? Notes = null);
+    IReadOnlyList<string>? Notes = null,
+    ShellKind? Shell = null);
 
 /// <summary>What <c>chat.json</c> holds. Both lists are needed, because neither can be made from the
 /// other: the messages have no reasoning or errors, and the turns don't have the text exactly as the

@@ -10,26 +10,34 @@ public static class SystemPrompt
 
     private const string InstructionsFile = "AGENTS.md";
 
-    private const string Introduction = "You are a coding assistant.";
-
-    private const string MarkdownHint =
-        "Your responses are rendered as GitHub-flavored Markdown — use fenced code blocks for code, and standard Markdown for emphasis, lists, and tables.";
+    /// <summary>The start of the prompt, unless the user has written another.</summary>
+    public const string BuiltInText =
+        "You are a coding assistant.\n\n"
+        + "Your responses are rendered as GitHub-flavored Markdown — use fenced code blocks for code, and standard Markdown for emphasis, lists, and tables.";
 
     /// <summary>Includes the working folder's <c>AGENTS.md</c>, unless it is missing, blank or can't
     /// be read.</summary>
+    /// <param name="text">What the user wants in place of <see cref="BuiltInText"/>, which is used if
+    /// this is null or blank.</param>
     /// <param name="workingFolder">The same as <paramref name="scratchFolder"/> when the user hasn't
     /// chosen one.</param>
     /// <param name="otherFolders">The other folders the chat can write in.</param>
     /// <param name="scratchFolder">The chat's own folder for temporary files.</param>
-    public static string Build(string workingFolder, IReadOnlyList<string> otherFolders, string scratchFolder)
+    /// <param name="shell">The name of the shell that commands run in.</param>
+    public static string Build(
+        string? text, string workingFolder, IReadOnlyList<string> otherFolders, string scratchFolder, string shell)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workingFolder);
         ArgumentNullException.ThrowIfNull(otherFolders);
         ArgumentException.ThrowIfNullOrWhiteSpace(scratchFolder);
+        ArgumentException.ThrowIfNullOrWhiteSpace(shell);
 
         // Forward slashes, like every path the tools show.
         List<string> sections =
-            [Introduction, MarkdownHint, $"Working folder: {ToolPaths.ToForwardSlashes(workingFolder)}"];
+        [
+            string.IsNullOrWhiteSpace(text) ? BuiltInText : text.Trim(),
+            $"Working folder: {ToolPaths.ToForwardSlashes(workingFolder)}",
+        ];
 
         // One on each line, because a name can have a comma in it.
         if (otherFolders.Count > 0)
@@ -39,6 +47,7 @@ public static class SystemPrompt
         }
         if (scratchFolder != workingFolder)
             sections.Add($"Put temporary files in: {ToolPaths.ToForwardSlashes(scratchFolder)}");
+        sections.Add($"Commands run in: {shell}");
 
         var instructions = ReadInstructions(Path.Combine(workingFolder, InstructionsFile));
         if (instructions.Length > 0) sections.Add(instructions);

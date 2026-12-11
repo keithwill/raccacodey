@@ -1,4 +1,5 @@
 using Raccacodey.Agent.Chat;
+using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Tools;
@@ -27,6 +28,8 @@ public sealed class LiveChat
     // messages already, and only stay until chat.json has those.
     private readonly List<string> _notes = [];
     private int _sentNotes;
+    // What the model was last told, in the system prompt or a note.
+    private ShellKind? _shell;
     private DateTimeOffset _updated;
     private bool _isRunning;
     private bool _isClosed;
@@ -65,6 +68,7 @@ public sealed class LiveChat
         _folder = session.Folder;
         _addedFolders.AddRange(session.AddedFolders ?? []);
         _notes.AddRange(session.Notes ?? []);
+        _shell = session.Shell;
         _turns.AddRange(chat.Turns.Select(turn => turn.ToTurn()));
         _session = ChatSession.Restore(chat.Messages);
         _contextTokens = _session.EstimatedInputTokens;
@@ -318,6 +322,8 @@ public sealed class LiveChat
 
     private Task Start(string? message)
     {
+        // The whole run uses this one, also if the setting changes.
+        var shell = _dependencies.Shells.Resolve(_dependencies.GetSettings().Shell);
         Task run;
         lock (_gate)
         {
@@ -326,6 +332,9 @@ public sealed class LiveChat
             ChatTurn turn;
             if (message is not null)
             {
+                // Before the turn is added, because the first message needs no note.
+                if (_shell != shell.Kind) AddNote($"Commands now run in {shell.Name}.");
+                _shell = shell.Kind;
                 turn = new ChatTurn(message);
                 _turns.Add(turn);
                 message = TakeNotes() + message;
@@ -345,20 +354,22 @@ public sealed class LiveChat
             // prompt as well.
             string[] addedFolders = [.. _addedFolders];
             // A search may never yield, which would freeze the window on the UI's thread.
-            run = _run = Task.Run(() => RunAsync(turn, message, addedFolders, token), CancellationToken.None);
+            run = _run = Task.Run(() => RunAsync(turn, message, addedFolders, shell, token), CancellationToken.None);
         }
         RaiseListItemChanged();
         return run;
     }
 
     private async Task RunAsync(
-        ChatTurn turn, string? message, IReadOnlyList<string> addedFolders, CancellationToken cancellationToken)
+        ChatTurn turn, string? message, IReadOnlyList<string> addedFolders, Shell shell,
+        CancellationToken cancellationToken)
     {
         FileChanger? files = null;
         try
         {
             var workingFolder = Folder ?? ScratchFolder;
-            _session ??= new ChatSession(SystemPrompt.Build(workingFolder, addedFolders, ScratchFolder));
+            _session ??= new ChatSession(SystemPrompt.Build(
+                _dependencies.GetSettings().SystemPrompt, workingFolder, addedFolders, ScratchFolder, shell.Name));
 
             // Added here and not by the loop, so that the message is in the history, and can be
             // continued, also when the rest of this can't get as far as having a loop.
@@ -368,7 +379,7 @@ public sealed class LiveChat
             Changed?.Invoke();
 
             Directory.CreateDirectory(ScratchFolder);
-            var server = _dependencies.GetServer()
+            var server = _dependencies.GetSettings().Server
                 ?? throw new InvalidOperationException("There is no server to send this to. Add one in the server settings.");
             files = new FileChanger(
                 ScratchFolder, _dependencies.Store.DataFolder, _dependencies.Store.GetBackupsFolder(Id),
@@ -538,7 +549,8 @@ public sealed class LiveChat
                 session = new SavedSession(
                     ChatStore.SchemaVersion, Id, GetTitle(), _created, _updated, _customTitle, _folder,
                     _addedFolders.Count > 0 ? [.. _addedFolders] : null,
-                    notes.Length > 0 ? notes : null);
+                    notes.Length > 0 ? notes : null,
+                    _shell);
             }
 
             string? error = null;

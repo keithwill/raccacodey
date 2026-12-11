@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
@@ -31,7 +32,11 @@ internal sealed class TestChats : IAsyncDisposable
     public FakeChatCompletionClient Llm { get; } = new();
 
     public StubTool Tool { get; } = new("read_file");
-    public ServerSettings? Server { get; set; } = new("http://localhost/v1");
+    public AppSettings Settings { get; set; } = new(new ServerSettings("http://localhost/v1"));
+
+    /// <summary>A change only counts after <see cref="Reload"/>.</summary>
+    public ShellResolver Shells { get; set; } = new();
+
     public ConcurrentQueue<ServerSettings> ServersUsed { get; } = [];
     public Func<ServerSettings, Task<int?>> ContextSize { get; set; } = _ => Task.FromResult<int?>(null);
 
@@ -46,7 +51,8 @@ internal sealed class TestChats : IAsyncDisposable
         Manager = new ChatManager(new ChatDependencies(
             Store,
             new ToolSet([Tool]),
-            () => Server,
+            Shells,
+            () => Settings,
             server =>
             {
                 ServersUsed.Enqueue(server);

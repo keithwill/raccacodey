@@ -1,3 +1,4 @@
+using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tools;
@@ -21,11 +22,13 @@ public sealed class ChatManager
     private readonly Dictionary<Guid, Task> _deletions = [];
 
     public ChatManager(
-        ChatStore store, SettingsStore settings, ServerClientFactory clients, ServerProbe probe, ToolSet tools)
+        ChatStore store, SettingsStore settings, ServerClientFactory clients, ServerProbe probe, ToolSet tools,
+        ShellResolver shells)
         : this(new ChatDependencies(
             store,
             tools,
-            () => settings.Current.Server,
+            shells,
+            () => settings.Current,
             clients.CreateCompletionClient,
             server => probe.GetContextSizeAsync(server)))
     {

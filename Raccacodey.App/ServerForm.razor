@@ -143,7 +143,8 @@
 
         try
         {
-            Settings.Save(Settings.Current with { Server = new ServerSettings(url, ApiKey, NullIfBlank(_model)) });
+            var server = new ServerSettings(url, ApiKey, NullIfBlank(_model));
+            Settings.Update(settings => settings with { Server = server });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

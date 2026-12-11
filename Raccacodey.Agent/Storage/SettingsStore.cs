@@ -14,6 +14,7 @@ public sealed class SettingsStore
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
         // Otherwise a server without a URL would be read as one whose URL is null.
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
@@ -32,18 +33,26 @@ public sealed class SettingsStore
 
     public AppSettings Current => _current;
 
+    /// <summary>Raised after every <see cref="Update"/>, on the thread that called it. Handlers must
+    /// return quickly and not throw.</summary>
+    public event Action? Changed;
+
     /// <summary>
-    /// Writes the settings and makes them current. If writing fails it throws, and
+    /// Writes the changed settings and makes them current. If writing fails it throws, and
     /// <see cref="Current"/> stays as it was.
     /// </summary>
-    public void Save(AppSettings settings)
+    /// <param name="change">Gets the current settings and returns the new ones. No other update can
+    /// come in between, so it must be quick.</param>
+    public void Update(Func<AppSettings, AppSettings> change)
     {
-        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(change);
         lock (_gate)
         {
+            var settings = change(_current);
             AtomicFile.WriteAllText(_paths.SettingsFile, JsonSerializer.Serialize(settings, JsonOptions));
             _current = settings;
         }
+        Changed?.Invoke();
     }
 
     private static AppSettings Load(AppPaths paths)

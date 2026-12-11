@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Storage;
 
@@ -30,10 +31,11 @@ public class SettingsStoreTests
     public void SettingsSurviveASaveAndLoad()
     {
         var store = new SettingsStore(_paths);
-        store.Save(new AppSettings(new ServerSettings("http://old/v1")));
-        var settings = new AppSettings(new ServerSettings("http://localhost:8080/v1", "secret", "qwen"));
+        store.Update(_ => new AppSettings(new ServerSettings("http://old/v1")));
+        var settings = new AppSettings(
+            new ServerSettings("http://localhost:8080/v1", "secret", "qwen"), Shell: ShellKind.Sh, SystemPrompt: "Be brief.");
 
-        store.Save(settings);
+        store.Update(_ => settings);
 
         Assert.That(store.Current, Is.EqualTo(settings));
         Assert.That(new SettingsStore(_paths).Current, Is.EqualTo(settings));
@@ -44,16 +46,72 @@ public class SettingsStoreTests
     [Test]
     public void FileHasTheDocumentedShape()
     {
-        new SettingsStore(_paths).Save(new AppSettings(new ServerSettings("http://localhost/v1", "secret", "qwen")));
+        new SettingsStore(_paths).Update(_ => new AppSettings(
+            new ServerSettings("http://localhost/v1", "secret", "qwen"),
+            new PermissionSettings(AskBeforeEdits: true, AllowedCommands: ["dotnet build"]),
+            ShellKind.GitBash,
+            "Be brief."));
 
         using var json = JsonDocument.Parse(File.ReadAllText(_paths.SettingsFile));
         var server = json.RootElement.GetProperty("server");
+        var permissions = json.RootElement.GetProperty("permissions");
         Assert.Multiple(() =>
         {
             Assert.That(server.GetProperty("url").GetString(), Is.EqualTo("http://localhost/v1"));
             Assert.That(server.GetProperty("apiKey").GetString(), Is.EqualTo("secret"));
             Assert.That(server.GetProperty("model").GetString(), Is.EqualTo("qwen"));
+            Assert.That(permissions.GetProperty("askBeforeEdits").GetBoolean(), Is.True);
+            Assert.That(permissions.GetProperty("allowAllCommands").GetBoolean(), Is.False);
+            Assert.That(permissions.GetProperty("allowedCommands")[0].GetString(), Is.EqualTo("dotnet build"));
+            Assert.That(json.RootElement.GetProperty("shell").GetString(), Is.EqualTo("gitBash"));
+            Assert.That(json.RootElement.GetProperty("systemPrompt").GetString(), Is.EqualTo("Be brief."));
         });
+    }
+
+    [Test]
+    public void FileFromBeforeThereWerePermissions_KeepsItsServer()
+    {
+        File.WriteAllText(_paths.SettingsFile, """
+            {
+              "server": {
+                "url": "http://localhost/v1",
+                "model": "qwen"
+              }
+            }
+            """);
+
+        Assert.That(new SettingsStore(_paths).Current,
+            Is.EqualTo(new AppSettings(new ServerSettings("http://localhost/v1", null, "qwen"))));
+    }
+
+    [Test]
+    public void UpdatesAtOnce_AreAllKept()
+    {
+        var store = new SettingsStore(_paths);
+        var raised = 0;
+        store.Changed += () => Interlocked.Increment(ref raised);
+        string[] prefixes = [.. Enumerable.Range(0, 20).Select(number => $"tool{number}")];
+
+        Parallel.ForEach(prefixes, prefix => store.Update(settings => settings with
+        {
+            Permissions = new PermissionSettings(AllowedCommands: [.. settings.Permissions?.AllowedCommands ?? [], prefix]),
+        }));
+
+        Assert.That(store.Current.Permissions!.AllowedCommands, Is.EquivalentTo(prefixes));
+        Assert.That(new SettingsStore(_paths).Current.Permissions!.AllowedCommands, Is.EquivalentTo(prefixes));
+        Assert.That(raised, Is.EqualTo(prefixes.Length));
+    }
+
+    [Test]
+    public void Changed_ComesAfterTheNewSettingsAreCurrent()
+    {
+        var store = new SettingsStore(_paths);
+        string? seen = null;
+        store.Changed += () => seen = store.Current.SystemPrompt;
+
+        store.Update(settings => settings with { SystemPrompt = "Be brief." });
+
+        Assert.That(seen, Is.EqualTo("Be brief."));
     }
 
     [TestCase("")]
@@ -82,11 +140,14 @@ public class SettingsStoreTests
     {
         var settings = new AppSettings(new ServerSettings("http://localhost/v1"));
         var store = new SettingsStore(_paths);
-        store.Save(settings);
+        store.Update(_ => settings);
+        var raised = 0;
+        store.Changed += () => raised++;
         // A folder in the temporary file's place makes writing fail.
         Directory.CreateDirectory(_paths.SettingsFile + ".tmp");
 
-        Assert.That(() => store.Save(new AppSettings()), Throws.Exception);
+        Assert.That(() => store.Update(_ => new AppSettings()), Throws.Exception);
+        Assert.That(raised, Is.Zero);
         Assert.That(store.Current, Is.EqualTo(settings));
         Assert.That(new SettingsStore(_paths).Current, Is.EqualTo(settings));
     }

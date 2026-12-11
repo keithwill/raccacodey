@@ -246,7 +246,8 @@ public class ChatFoldersTests
         AssertFolders(loaded, Game);
         await loaded.SendAsync("two");
 
-        Assert.That(Describe(_chats.Llm.Requests[1])[^1], Is.EqualTo("User: two"));
+        Assert.That(Describe(_chats.Llm.Requests[1])[^1], Is.EqualTo(
+            $"User: [Note: Commands now run in {_chats.Shells.Installed[0].Name}.]\n\ntwo"));
     }
 
     private static void AssertFolders(LiveChat chat, string? folder, params string[] added)
