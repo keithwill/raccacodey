@@ -40,7 +40,7 @@
 </div>
 
 @code {
-    private (TurnStatus Status, string? Error, int Items, bool IsUndone, bool CanContinue, bool CanUndo)? _rendered;
+    private (TurnStatus Status, string? Error, int Items, bool IsSummarizing, bool IsUndone, bool CanContinue, bool CanUndo)? _rendered;
 
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
 
@@ -55,11 +55,12 @@
     /// running.</summary>
     [Parameter] public bool CanUndo { get; set; }
 
-    // The chat renders many times a second while a reply arrives, and earlier turns don't change.
+    // The chat renders many times a second while a reply arrives, and earlier turns don't change. One that has
+    // ended still does while the summary that the user asked for is written to it.
     protected override bool ShouldRender()
     {
-        var current = (Turn.Status, Turn.Error, Turn.Items.Count, Turn.IsUndone, CanContinue, CanUndo);
-        if (current.Status != TurnStatus.Running && current == _rendered) return false;
+        var current = (Turn.Status, Turn.Error, Turn.Items.Count, Turn.IsSummarizing, Turn.IsUndone, CanContinue, CanUndo);
+        if (current.Status != TurnStatus.Running && !current.IsSummarizing && current == _rendered) return false;
         _rendered = current;
         return true;
     }

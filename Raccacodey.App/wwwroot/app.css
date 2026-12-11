@@ -23,7 +23,7 @@ html, body {
     cursor: pointer;
 }
 
-/* Used by both ReasoningCard and ToolCallCard, so it can't be in their own styles. */
+/* Used by ReasoningCard, SummaryCard and ToolCallCard, so it can't be in their own styles. */
 .card {
     margin: 0.125rem 0;
     font-size: 0.8125rem;

@@ -10,6 +10,9 @@
         case ReasoningItem reasoning:
             <ReasoningCard @key="item" Item="reasoning" />
             break;
+        case SummaryItem summary:
+            <SummaryCard @key="item" Item="summary" />
+            break;
         case UserMessageItem message:
             <UserMessageView @key="item" Text="@message.Text" />
             break;
@@ -47,6 +50,8 @@
 
     private (string Icon, string Label)? GetActivity()
     {
+        // Also in a turn that has ended, when the user has asked for a summary.
+        if (Turn.IsSummarizing) return (Icons.Material.Filled.Summarize, "Summarizing");
         if (Turn.Status != TurnStatus.Running) return null;
         // A tool that goes on during the pause shows that on its own card.
         if (Turn.IsPaused) return (Icons.Material.Filled.Pause, "Paused");

@@ -1,0 +1,35 @@
+<div class="card">
+    <button type="button" class="card-header" aria-expanded="@(_isOpen ? "true" : "false")" @onclick="() => _isOpen = !_isOpen">
+        <MudIcon Icon="@Icons.Material.Filled.Summarize" Size="Size.Small" />
+        <span class="card-title">@(Item.IsComplete ? "The chat was summarized" : "Summarizing the chat…")</span>
+        <span class="card-spacer"></span>
+        <MudIcon Icon="@(_isOpen ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" Size="Size.Small" Class="card-chevron" />
+    </button>
+    @if (_isOpen)
+    {
+        <div class="card-body">
+            <div class="summary-note">The model now has this in place of the messages above, apart from the newest ones.</div>
+            <div class="summary-text">@Item.Text</div>
+        </div>
+    }
+</div>
+
+@code {
+    private (int Length, bool IsComplete, bool IsOpen)? _rendered;
+
+    // Unlike reasoning, it stays closed while the text arrives, because it isn't part of the answer.
+    private bool _isOpen;
+
+    [Parameter, EditorRequired] public SummaryItem Item { get; set; } = null!;
+
+    protected override bool ShouldRender()
+    {
+        var isComplete = Item.IsComplete;
+        // Once complete, the length doesn't change, and getting it copies the text.
+        var length = isComplete && _rendered is { IsComplete: true } last ? last.Length : Item.Text.Length;
+        var current = (length, isComplete, _isOpen);
+        if (current == _rendered) return false;
+        _rendered = current;
+        return true;
+    }
+}

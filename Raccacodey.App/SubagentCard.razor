@@ -26,7 +26,7 @@
 @code {
     private string _summary = "";
     private bool _isOpen;
-    private (ToolCallState State, TurnStatus Status, bool IsPaused, int Calls, bool IsOpen)? _rendered;
+    private (ToolCallState State, TurnStatus Status, bool IsPaused, bool IsSummarizing, int Calls, bool IsOpen)? _rendered;
 
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
 
@@ -41,7 +41,9 @@
         {
             var calls = CountCalls();
             var count = calls == 1 ? "1 tool call" : $"{calls:N0} tool calls";
-            return Subagent.IsPaused ? $"Paused, {count}" : count;
+            return Subagent.IsPaused ? $"Paused, {count}"
+                : Subagent.IsSummarizing ? $"Summarizing, {count}"
+                : count;
         }
     }
 
@@ -53,7 +55,7 @@
     // Closed, or once it has ended, little can change. Open, its steps decide for themselves.
     protected override bool ShouldRender()
     {
-        var current = (Item.State, Subagent.Status, Subagent.IsPaused, CountCalls(), _isOpen);
+        var current = (Item.State, Subagent.Status, Subagent.IsPaused, Subagent.IsSummarizing, CountCalls(), _isOpen);
         var isWorkShown = _isOpen && current.Status == TurnStatus.Running;
         if (!isWorkShown && current == _rendered) return false;
         _rendered = current;

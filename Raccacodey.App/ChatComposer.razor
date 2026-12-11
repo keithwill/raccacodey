@@ -1,5 +1,6 @@
 @implements IDisposable
 @inject IJSRuntime JS
+@inject ISnackbar Snackbar
 
 <div class="composer">
     @* The page holds the text, not this component. Otherwise a render while a reply arrives could put
@@ -8,6 +9,13 @@
               rows="1" placeholder="@(_canInterrupt ? "Message. This pauses the subagent" : "Message")" aria-label="Message"></textarea>
     <div class="toolbar">
         <span class="context" title="@ContextTooltip">@ContextText</span>
+        @if (ContextText is not null)
+        {
+            <MudTooltip Text="Summarize now, to make room in the model's context">
+                <MudIconButton Icon="@Icons.Material.Filled.Summarize" Size="Size.Small" OnClick="SummarizeAsync"
+                               Disabled="!_canSummarize" aria-label="Summarize now" />
+            </MudTooltip>
+        }
         @if (_canInterrupt || !_isRunning)
         {
             <MudTooltip Text="Send">
@@ -31,6 +39,7 @@
     private bool _isBlank = true;
     private bool _isRunning;
     private bool _canInterrupt;
+    private bool _canSummarize;
 
     /// <summary>The parent renders this component again when the chat changes.</summary>
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
@@ -46,13 +55,15 @@
     {
         (0, _) => null,
         (var used, { } max and > 0) => $"This chat takes up {(double)used / max:P0} of the model's context.",
-        _ => "How much of the model's context this chat takes up. The server doesn't say how large that is.",
+        _ => "How much of the model's context this chat takes up. The server doesn't say how large that is, so you can "
+             + "enter it in the settings: connect to the server there, and the field for the context size appears below the model.",
     };
 
     protected override void OnParametersSet()
     {
         _isRunning = Chat.IsRunning;
         _canInterrupt = Chat.CanInterrupt;
+        _canSummarize = Chat.CanSummarize;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -76,6 +87,12 @@
     }
 
     private async Task ClickSendAsync() => await JS.InvokeVoidAsync("raccacodeyChat.send", _textarea, _self);
+
+    private async Task SummarizeAsync()
+    {
+        // Ends with the summary. The chat counts as running meanwhile, so Stop ends it.
+        if (await Chat.SummarizeAsync() is { } error) Snackbar.Add(error, Severity.Error);
+    }
 
     private async Task StopAsync()
     {

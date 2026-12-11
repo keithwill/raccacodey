@@ -1,0 +1,28 @@
+@* Whether long chats are summarized by themselves. Saved at once. *@
+@inject SettingsStore Settings
+@inject ISnackbar Snackbar
+
+@* The key makes a new switch after a save that failed, because the browser has changed the old one. *@
+<MudSwitch @key="_failedSaves" T="bool" Value="Settings.Current.SummarizesLongChats" ValueChanged="Save" Color="Color.Primary"
+           Label="Summarize long chats" Class="ml-n3" />
+<div class="hint">
+    When a chat has filled about three quarters of the model's context, the model summarizes the older messages and
+    goes on from there. You still see all of them. This also counts for subagents.
+</div>
+
+@code {
+    private int _failedSaves;
+
+    private void Save(bool value)
+    {
+        try
+        {
+            Settings.Update(settings => settings with { SummarizesLongChats = value });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _failedSaves++;
+            Snackbar.Add($"The settings can't be saved. Details: {ex.Message}", Severity.Error);
+        }
+    }
+}

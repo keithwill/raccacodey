@@ -6,10 +6,22 @@
 //
 //   dotnet run tools/fake-server.cs                          listens on http://localhost:8099
 //   dotnet run tools/fake-server.cs -- 8100 --api-key secret another port, and an API key to ask for
-//   dotnet run tools/fake-server.cs -- --context 16000       the context size that it reports, in place of 32768
-//   dotnet run tools/fake-server.cs -- --no-context-size     reports none, like many servers
+//   dotnet run tools/fake-server.cs -- --context 16000       the context size that it reports, in place of 32768. It
+//                                                            then refuses a longer prompt, as llama.cpp does
+//   dotnet run tools/fake-server.cs -- --no-context-size     reports none, like many servers. With --context too, it
+//                                                            still refuses a longer prompt
 //
-// The first of these words found in the last user message decides the reply:
+// A request for a summary of the chat gets a few lines, a word at a time for about 5 seconds. They have the number of
+// tool calls since the message that the model is working on, which "loop" goes on counting from. In the request,
+// these words count in any user message:
+//
+//   summary tool   a call of list_directory in place of the summary, if the request has tools. The app then asks
+//                  for the short form, without tools
+//   summary error  half a sentence, then an error, as for "error"
+//
+// Otherwise, the first of these words found in the last user message decides the reply. After a summary, only the
+// message after "[The message you are working on, word for word:]" counts, if there is one, or else the message
+// that follows the summary and the facts:
 //
 //   delegate   a call of run_subagent, with everything after the word as the prompt, so that "delegate command"
 //              makes the subagent run a command. Then an answer that quotes its result
@@ -45,7 +57,7 @@
 //              unfinished line on the error stream
 //   command    a command with a pipe to a built-in filter, and a prefix that fits. Each of these twelve
 //              fits the shell that the app says it uses, and ends with an answer that quotes the result
-//   (none)     a short plain reply that quotes the message
+//   (none)     a short plain reply that quotes the message. Also for "summary tool" and "summary error"
 //
 // A subagent gets the same replies, apart from "delegate". In place of the answer after a tool, it calls
 // subagent_result with that text, and after the reminder too.
@@ -57,8 +69,16 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
+// As the app writes them.
+const string SummaryRequest = "Stop here, and don't use any tools. This chat has become too long";
+const string SummaryHeading = "[Summary of this chat so far.";
+const string TurnMessageHeading = "[The message you are working on, word for word:]";
+const string FactsHeading = "[Added by the app:\n";
+const string SummaryEnd = "That is the end of the summary.";
+
 var apiKey = GetOption("--api-key");
-var contextSize = int.TryParse(GetOption("--context"), out var tokens) ? tokens : 32768;
+var refusesLongPrompts = int.TryParse(GetOption("--context"), out var tokens);
+var contextSize = refusesLongPrompts ? tokens : 32768;
 var reportsContextSize = !args.Contains("--no-context-size");
 var port = args.Length > 0 && int.TryParse(args[0], out var number) ? number : 8099;
 
@@ -99,10 +119,31 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
     var request = await JsonNode.ParseAsync(context.Request.Body);
     var messages = request!["messages"]!.AsArray();
     var last = messages[^1]!;
-    var userText = messages.Where(m => (string?)m!["role"] == "user").Select(TextOf).LastOrDefault() ?? "";
+    var lastUserText = messages.Where(m => (string?)m!["role"] == "user").Select(TextOf).LastOrDefault() ?? "";
+    var userText = AfterSummary(lastUserText);
+
+    var promptTokens = request.ToJsonString().Length / 4;
+    if (refusesLongPrompts && promptTokens > contextSize)
+    {
+        Log($"Refused: the prompt has {promptTokens:N0} tokens, and the context {contextSize:N0}.");
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            error = new
+            {
+                code = 400,
+                message = "the request exceeds the available context size, try increasing it",
+                type = "exceed_context_size_error",
+                n_prompt_tokens = promptTokens,
+                n_ctx = contextSize,
+            },
+        });
+        return;
+    }
 
     context.Response.ContentType = "text/event-stream";
-    var reply = new Reply(context, request.ToJsonString().Length / 4);
+    var reply = new Reply(context, promptTokens);
+    var hasTools = request["tools"]?.AsArray().Count > 0;
 
     var isSubagent = request["tools"]?.AsArray().Any(tool => (string?)tool!["function"]!["name"] == "subagent_result") ?? false;
     var isReminder = isSubagent && userText.StartsWith("You ended without calling subagent_result", StringComparison.Ordinal);
@@ -116,8 +157,15 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
         : userText;
     var delegateAt = isSubagent ? -1 : typedText.IndexOf("delegate", StringComparison.OrdinalIgnoreCase);
 
-    // How many calls have been answered since the last user message.
-    var toolResults = messages.Reverse().TakeWhile(m => (string?)m!["role"] != "user").Count(m => (string?)m!["role"] == "tool");
+    // How many calls have been answered since the last user message, and before it if that is a summary in place of
+    // the message that the model is working on.
+    var toolResults = messages.Reverse().TakeWhile(m => (string?)m!["role"] != "user").Count(m => (string?)m!["role"] == "tool")
+        + CallsInSummary(lastUserText);
+
+    // The request is at the end of the last message, which can be the copy of a user message or of a tool result.
+    var isSummaryRequest = TextOf(last).Contains(SummaryRequest, StringComparison.Ordinal);
+    bool AnyUserMessageHas(string words) => messages.Any(m =>
+        (string?)m!["role"] == "user" && TextOf(m).Contains(words, StringComparison.OrdinalIgnoreCase));
 
     // The message of the user that interrupts a subagent comes in the result of run_subagent.
     var isTool = (string?)last["role"] == "tool";
@@ -125,7 +173,13 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
 
     string name;
     Func<Task> send;
-    if (interrupts && TextOf(last).Contains("cancel", StringComparison.OrdinalIgnoreCase))
+    if (isSummaryRequest && hasTools && AnyUserMessageHas("summary tool"))
+        (name, send) = ("a tool call in place of a summary", () => CallToolAsync(reply));
+    else if (isSummaryRequest && AnyUserMessageHas("summary error"))
+        (name, send) = ("an error in place of a summary", () => FailAsync(reply));
+    else if (isSummaryRequest)
+        (name, send) = (hasTools ? "summary" : "summary in the short form", () => SummarizeAsync(reply, toolResults, hasTools));
+    else if (interrupts && TextOf(last).Contains("cancel", StringComparison.OrdinalIgnoreCase))
         (name, send) = ("cancel", () => CallToolAsync(reply, tool: "stop_subagent", arguments: ["{}"]));
     else if (delegateAt >= 0 && !isTool)
         (name, send) = ("delegate", () => CallToolAsync(
@@ -144,6 +198,9 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
                 : $"I wrote this before:\n{FirstLines(TextOf(messages.Last(m => (string?)m!["role"] == "assistant")), 5)}" })));
     else if (isTool)
         (name, send) = ("answer after a tool", () => AnswerAsync(reply, "The tool has answered. Its result", TextOf(last)));
+    // They are for the request for a summary.
+    else if (Has("summary tool") || Has("summary error"))
+        (name, send) = ("plain", () => PlainAsync(reply, messages.Count, userText));
     else if (Has("cancel"))
         (name, send) = ("cancel", () => CallToolAsync(reply, tool: "stop_subagent", arguments: ["{}"]));
     else if (Has("markdown"))
@@ -247,6 +304,45 @@ static string TextOf(JsonNode? message) => message!["content"] switch
     JsonArray parts => string.Concat(parts.Select(part => (string?)part!["text"])),
     var content => (string?)content ?? "",
 };
+
+// The part of a user message that the user wrote, if it begins with a summary: the message that the model is working
+// on, or else the message that the app joined to the end. That follows the facts, or else the summary.
+static string AfterSummary(string text)
+{
+    if (!text.StartsWith(SummaryHeading, StringComparison.Ordinal)) return text;
+
+    var turnMessage = text.IndexOf(TurnMessageHeading, StringComparison.Ordinal);
+    if (turnMessage >= 0) return text[(turnMessage + TurnMessageHeading.Length)..].TrimStart('\n');
+
+    var facts = text.IndexOf(FactsHeading, StringComparison.Ordinal);
+    var end = facts >= 0 ? text.IndexOf("]\n\n", facts, StringComparison.Ordinal) : -1;
+    if (end >= 0) return text[(end + 3)..];
+    if (facts >= 0) return "";
+
+    end = text.IndexOf(SummaryEnd, StringComparison.Ordinal);
+    return end >= 0 ? text[(end + SummaryEnd.Length)..].TrimStart('\n') : "";
+}
+
+// The tool calls that a summary counted, if it stands in for the message that the model is working on. Otherwise
+// they were for an earlier message.
+static int CallsInSummary(string text)
+{
+    var turnMessage = text.IndexOf(TurnMessageHeading, StringComparison.Ordinal);
+    if (!text.StartsWith(SummaryHeading, StringComparison.Ordinal) || turnMessage < 0) return 0;
+    var match = Regex.Match(text[..turnMessage], @"Tool calls so far: (\d+)\.");
+    return match.Success ? int.Parse(match.Groups[1].Value) : 0;
+}
+
+static async Task SummarizeAsync(Reply reply, int toolCalls, bool hasTools)
+{
+    var text = new StringBuilder("The fake server wrote this summary, a word at a time, so that it can be watched.\n");
+    text.Append($"Tool calls so far: {toolCalls}.\n");
+    if (!hasTools) text.Append("It was asked for in the short form, without tools.\n");
+    text.Append("A real model would write down what the user wants, what is done and what is left to do.\n");
+    text.Append(SummaryEnd);
+    await reply.TextAsync(text.ToString(), 150);
+    await reply.EndAsync();
+}
 
 static async Task PlainAsync(Reply reply, int messageCount, string userText)
 {

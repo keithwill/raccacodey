@@ -1,0 +1,10 @@
+.summary-note {
+    margin-bottom: 0.5rem;
+    color: var(--mud-palette-text-secondary);
+    font-style: italic;
+}
+
+.summary-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
