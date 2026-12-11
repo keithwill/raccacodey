@@ -63,7 +63,7 @@ internal sealed class CommandOutput(string scratchFolder, Action<string>? report
         if (_length <= MaxWholeLength) return $"{_head}{_tail}";
 
         var head = CutHead(_head.ToString());
-        var tail = CutTail(_tail.ToString());
+        var tail = CutTail(_tail.ToString(), TailLength);
         var leftOut = (_length - head.Length - tail.Length).ToString("N0", CultureInfo.InvariantCulture);
         return $"{head.TrimEnd('\n')}\n[{leftOut} characters left out. {DescribeFile()}]\n{tail}";
     }
@@ -153,12 +153,14 @@ internal sealed class CommandOutput(string scratchFolder, Action<string>? report
         return head[..end];
     }
 
-    private static string CutTail(string tail)
+    /// <summary>The end of a text that is longer than <paramref name="length"/>, and at most that
+    /// much.</summary>
+    internal static string CutTail(string tail, int length)
     {
         // The first character is the one before those that can be returned.
-        var window = tail[^(TailLength + 1)..];
+        var window = tail[^(length + 1)..];
         var start = window.IndexOf('\n') + 1;
-        if (start is 0 or > TailLength / 2) start = char.IsLowSurrogate(window[1]) ? 2 : 1;
+        if (start == 0 || start > length / 2) start = char.IsLowSurrogate(window[1]) ? 2 : 1;
         return window[start..];
     }
 }

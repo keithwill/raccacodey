@@ -2,12 +2,16 @@ using System.Text;
 
 namespace Raccacodey.Agent.Commands;
 
+/// <summary>Gets the lines of a program, without their line breaks.</summary>
+/// <param name="endsLine">False if the line is very long, and the rest of it follows.</param>
+internal delegate void LineReceiver(ReadOnlySpan<char> text, bool endsLine);
+
 /// <summary>
 /// Turns what a program writes for a terminal into plain lines. Color codes and other escape sequences
 /// are removed, and of a line that is redrawn with <c>\r</c> only the last version is kept. Each stream
 /// needs its own, and several can add to the same output.
 /// </summary>
-internal sealed class TerminalText(CommandOutput output)
+internal sealed class TerminalText(LineReceiver receive)
 {
     /// <summary>A longer line is passed on in pieces, which a later <c>\r</c> can't take back.</summary>
     private const int MaxHeldLength = 8_000;
@@ -30,7 +34,12 @@ internal sealed class TerminalText(CommandOutput output)
     private readonly StringBuilder _line = new();
     private Escape _escape;
     private bool _returned;
-    private bool _passedOnStart;
+
+    /// <summary>The line that has no line break yet, without what has been passed on of it.</summary>
+    public string Unfinished => _line.ToString();
+
+    /// <summary>Whether the start of that line has been passed on.</summary>
+    public bool HasPassedOnStart { get; private set; }
 
     public void Append(ReadOnlySpan<char> text)
     {
@@ -59,7 +68,7 @@ internal sealed class TerminalText(CommandOutput output)
     /// <summary>Passes on a last line that has no line break.</summary>
     public void Complete()
     {
-        if (_line.Length > 0 || _passedOnStart) EndLine();
+        if (_line.Length > 0 || HasPassedOnStart) EndLine();
     }
 
     private bool IsInEscape(char character)
@@ -97,23 +106,23 @@ internal sealed class TerminalText(CommandOutput output)
 
     private void EndLine()
     {
-        output.Append(_line.ToString(), endsLine: true);
+        receive(_line.ToString(), endsLine: true);
         _line.Clear();
         _returned = false;
-        _passedOnStart = false;
+        HasPassedOnStart = false;
     }
 
     private void StartOver()
     {
         _returned = false;
-        if (_passedOnStart) EndLine();
+        if (HasPassedOnStart) EndLine();
         _line.Clear();
     }
 
     private void PassOnStart()
     {
-        output.Append(_line.ToString(), endsLine: false);
+        receive(_line.ToString(), endsLine: false);
         _line.Clear();
-        _passedOnStart = true;
+        HasPassedOnStart = true;
     }
 }

@@ -164,7 +164,7 @@ public class CommandSplitterShellTests
 
     /// <summary>Writes a line for each command: "error" for a syntax error, or where its parts, their
     /// elements and the targets of their redirections are. The command is parsed with the lines that
-    /// <see cref="CommandRunner"/> adds to it.</summary>
+    /// <see cref="ShellProcess"/> adds to it.</summary>
     private const string ParseScript =
         """
         $lines = foreach ($line in [IO.File]::ReadAllLines($env:RACCACODEY_TEST_COMMANDS)) {
@@ -209,7 +209,7 @@ public class CommandSplitterShellTests
         using var folder = new TemporaryFolder();
         var input = folder.WriteFile("commands.txt", string.Concat(commands.Select(command =>
         {
-            var text = CommandRunner.WrapForPowerShell(command);
+            var text = ShellProcess.WrapForPowerShell(command);
             var start = text.IndexOf('\n') + 1;
             return $"{start} {start + command.Length} {Convert.ToBase64String(Encoding.Unicode.GetBytes(text))}\n";
         })));

@@ -58,8 +58,8 @@ public class TerminalTextTests
     public void TwoStreamsDoNotShareLines()
     {
         var output = new CommandOutput(_folder.Path);
-        var first = new TerminalText(output);
-        var second = new TerminalText(output);
+        var first = new TerminalText(output.Append);
+        var second = new TerminalText(output.Append);
 
         first.Append("one, ");
         second.Append("error\npart");
@@ -73,7 +73,7 @@ public class TerminalTextTests
     private string Read(IEnumerable<string> chunks)
     {
         var output = new CommandOutput(_folder.Path);
-        var text = new TerminalText(output);
+        var text = new TerminalText(output.Append);
         foreach (var chunk in chunks) text.Append(chunk);
         text.Complete();
         return output.Complete();

@@ -29,6 +29,7 @@ public class AppPathsTests
             Assert.That(paths.SettingsFile, Is.EqualTo(Path.Combine(folder, "settings.json")));
             Assert.That(paths.LockFile, Is.EqualTo(Path.Combine(folder, "raccacodey.lock")));
             Assert.That(paths.WebViewFolder, Is.EqualTo(Path.Combine(folder, "webview")));
+            Assert.That(paths.ProcessesFolder, Is.EqualTo(Path.Combine(folder, "processes")));
         });
     }
 

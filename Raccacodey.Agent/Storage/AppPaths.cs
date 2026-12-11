@@ -28,6 +28,9 @@ public sealed class AppPaths
     /// <summary>WebView2's own data. Only used on Windows.</summary>
     public string WebViewFolder => Path.Combine(Root, "webview");
 
+    /// <summary>Holds the output of background processes. It is emptied when the app starts.</summary>
+    public string ProcessesFolder => Path.Combine(Root, "processes");
+
     /// <summary>Holds a folder for each saved chat, named by its id.</summary>
     public string SessionsFolder => Path.Combine(Root, "sessions");
 
