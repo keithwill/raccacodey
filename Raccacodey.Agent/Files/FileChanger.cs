@@ -7,8 +7,13 @@ namespace Raccacodey.Agent.Files;
 /// <param name="dataFolder">Raccacodey's own folder, which is otherwise out of bounds.</param>
 /// <param name="backupsFolder">Where the copies go. It is created when needed.</param>
 /// <param name="getFolders">The folders the chat has now.</param>
-/// <param name="ask">Asks the user about a real path outside those folders, and adds the folder if they
-/// say so.</param>
+/// <param name="allowance">What the user has allowed until the turn ends. Their answers are added to
+/// it.</param>
+/// <param name="asksBeforeEdits">Whether the user wants to be asked now about changes in the chat's
+/// folders.</param>
+/// <param name="askAboutFolder">Asks the user about a real path outside those folders, and adds the folder
+/// to the chat if they say so.</param>
+/// <param name="askAboutEdit">Asks the user about a real path in those folders.</param>
 /// <param name="record">Keeps the change of the running tool call and saves it, or forgets it for null.
 /// Called before the file is touched, and again once it has been changed.</param>
 /// <param name="gate">Held while a file is changed. The whole app shares one.</param>
@@ -17,7 +22,10 @@ internal sealed class FileChanger(
     string dataFolder,
     string backupsFolder,
     Func<IReadOnlyList<string>> getFolders,
-    Func<string, CancellationToken, Task<WriteAnswer>> ask,
+    TurnAllowance allowance,
+    Func<bool> asksBeforeEdits,
+    Func<string, CancellationToken, Task<WriteAnswer>> askAboutFolder,
+    Func<string, CancellationToken, Task<bool>> askAboutEdit,
     Action<FileChange?> record,
     SemaphoreSlim gate) : IFileChanger
 {
@@ -30,7 +38,8 @@ internal sealed class FileChanger(
     public async Task<FileTargetResult> OpenAsync(string path, CancellationToken cancellationToken)
     {
         var shown = ToolPaths.ToForwardSlashes(path);
-        string? allowedOnce = null;
+        // The path that the user has said yes to, so that they aren't asked twice about one change.
+        string? approved = null;
         while (true)
         {
             var real = RealPath.Resolve(path);
@@ -45,13 +54,13 @@ internal sealed class FileChanger(
             // A folder that leads nowhere known allows nothing.
             var folders = getFolders().Select(RealPath.Resolve).Where(folder => folder.Success).Select(folder => folder.Path!);
 
-            var access = WriteRules.Check(real.Path, scratch.Path, data.Path, folders);
+            var access = WriteRules.Check(real.Path, scratch.Path, data.Path, folders.Concat(allowance.Folders));
             if (access == WriteAccess.Refused)
                 return new FileTargetResult(null, $"Can't change '{shown}': it is in Raccacodey's own data folder.");
 
-            if (access == WriteAccess.Ask && real.Path != allowedOnce)
+            if (access == WriteAccess.Ask)
             {
-                var answer = await ask(real.Path, cancellationToken).ConfigureAwait(false);
+                var answer = await askAboutFolder(real.Path, cancellationToken).ConfigureAwait(false);
                 if (!answer.IsAllowed)
                 {
                     return new FileTargetResult(null, $"Can't change '{shown}': it isn't in one of this chat's folders, "
@@ -59,8 +68,22 @@ internal sealed class FileChanger(
                 }
 
                 if (answer.FolderToAdd is { } added) _note = DescribeAddedFolder(added);
-                else allowedOnce = real.Path;
+                if (answer.FolderForTurn is { } allowed) allowance.Folders.Add(allowed);
+                approved = real.Path;
                 // Checked again, because the answer can take long, and is only about the path that was shown.
+                continue;
+            }
+
+            if (access == WriteAccess.Folder && real.Path != approved && asksBeforeEdits() && !allowance.Edits
+                && !allowance.Folders.Any(folder => WriteRules.IsInside(real.Path, folder)))
+            {
+                if (!await askAboutEdit(real.Path, cancellationToken).ConfigureAwait(false))
+                {
+                    return new FileTargetResult(null, $"'{shown}' wasn't changed, because the user didn't allow it. "
+                        + "Don't try again unless they ask for it.");
+                }
+
+                allowance.Edits = true;
                 continue;
             }
 

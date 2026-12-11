@@ -1,0 +1,44 @@
+@* What the questions about a file have in common: the file, and what would change in it. *@
+<div class="content">
+    <div>The model wants to @Verb a file@(Where):</div>
+    <div class="path">@CommandText.Show(Path)</div>
+    @ChildContent
+    @if (Change is { } change)
+    {
+        @if (change.IsEveryMatch)
+        {
+            <div class="hint">This is replaced everywhere in the file.</div>
+        }
+        @if (change.OldText is { } oldText)
+        {
+            <DiffView OldText="@oldText" NewText="@change.NewText" ShowLineNumbers="change.IsWholeFile" />
+        }
+        else
+        {
+            <div class="hint">The file isn't text now, so there is no diff. This would replace it:</div>
+            <pre>@change.NewText</pre>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string ToolName { get; set; } = "";
+
+    [Parameter, EditorRequired] public string Path { get; set; } = "";
+
+    [Parameter, EditorRequired] public ProposedChange? Change { get; set; }
+
+    /// <summary>The end of the sentence about the file.</summary>
+    [Parameter] public string Where { get; set; } = "";
+
+    /// <summary>Shown between the file and the change.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string Verb => ToolName switch
+    {
+        "write_file" => "write",
+        "edit_file" => "edit",
+        "delete_file" => "delete",
+        _ => "change",
+    };
+}

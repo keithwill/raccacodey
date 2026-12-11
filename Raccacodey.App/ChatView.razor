@@ -33,6 +33,9 @@
         case WriteQuestion question:
             <WriteQuestionView @key="question" Question="question" />
             break;
+        case EditQuestion question:
+            <EditQuestionView @key="question" Question="question" />
+            break;
         case CommandQuestion question:
             <CommandQuestionView @key="question" Question="question" ChatFolder="@(Chat.Folder ?? Chat.ScratchFolder)" />
             break;

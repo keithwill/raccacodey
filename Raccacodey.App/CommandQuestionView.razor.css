@@ -1,21 +1,3 @@
-/* Gives way in a small window, where the content scrolls, so that the buttons and the composer stay. */
-.question {
-    flex-shrink: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-}
-
-.answers {
-    flex: none;
-}
-
-.content {
-    min-height: 4rem;
-    max-height: 50vh;
-    overflow-y: auto;
-}
-
 .directory {
     margin-bottom: 0.5rem;
 }

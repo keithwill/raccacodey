@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Raccacodey.Agent.Tools;
 
 namespace Raccacodey.Agent.Chat;
 
@@ -7,7 +8,8 @@ namespace Raccacodey.Agent.Chat;
 /// <param name="OldText">What an edit replaces. Null for a write, whose arguments don't say what was in
 /// the file, or whether there was one.</param>
 /// <param name="NewText">What an edit puts in its place, or the whole content of a written file.</param>
-public sealed record FileChangeArgs(string Path, string? OldText, string NewText)
+/// <param name="IsEveryMatch">Whether an edit replaces every match.</param>
+public sealed record FileChangeArgs(string Path, string? OldText, string NewText, bool IsEveryMatch = false)
 {
     /// <summary>Null for other tools, and when an argument is missing or the JSON isn't valid.</summary>
     public static FileChangeArgs? Parse(string toolName, string argumentsJson)
@@ -23,7 +25,8 @@ public sealed record FileChangeArgs(string Path, string? OldText, string NewText
                 return GetText(arguments, "content") is { } content ? new FileChangeArgs(path, null, content) : null;
 
             return GetText(arguments, "old_string") is { } oldText && GetText(arguments, "new_string") is { } newText
-                ? new FileChangeArgs(path, oldText, newText)
+                && ToolArguments.TryGetBool(arguments, "replace_all", false, out var isEveryMatch, out _)
+                ? new FileChangeArgs(path, oldText, newText, isEveryMatch)
                 : null;
         }
         catch (JsonException)

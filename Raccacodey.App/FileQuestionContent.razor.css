@@ -1,0 +1,23 @@
+.path, pre {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.8rem;
+}
+
+.path {
+    margin: 0.25rem 0 0.5rem;
+}
+
+.hint {
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* The question scrolls, and two scroll bars inside each other are hard to use. */
+.content ::deep .diff {
+    max-height: none;
+}

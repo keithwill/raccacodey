@@ -17,6 +17,10 @@ public class FileChangerTests
     private Action<FileChange?> _onRecord = null!;
     private List<string> _asked = null!;
     private Func<string, CancellationToken, Task<WriteAnswer>> _answer = null!;
+    private TurnAllowance _allowance = null!;
+    private bool _asksBeforeEdits;
+    private List<string> _askedAboutEdits = null!;
+    private Func<bool> _answerEdit = null!;
     private SemaphoreSlim _gate = null!;
     private FileChanger _files = null!;
 
@@ -34,14 +38,23 @@ public class FileChangerTests
         _recorded = [];
         _onRecord = _ => { };
         _asked = [];
-        _answer = (_, _) => Task.FromResult(new WriteAnswer(IsAllowed: false, FolderToAdd: null));
+        _answer = (_, _) => Task.FromResult(WriteAnswer.Refused);
+        _allowance = new TurnAllowance();
+        _asksBeforeEdits = false;
+        _askedAboutEdits = [];
+        _answerEdit = () => false;
         _gate = new SemaphoreSlim(1, 1);
         _files = new FileChanger(
-            _scratch, data, _backups, () => _folders,
+            _scratch, data, _backups, () => _folders, _allowance, () => _asksBeforeEdits,
             (path, token) =>
             {
                 _asked.Add(path);
                 return _answer(path, token);
+            },
+            (path, _) =>
+            {
+                _askedAboutEdits.Add(path);
+                return Task.FromResult(_answerEdit());
             },
             change =>
             {
@@ -260,17 +273,150 @@ public class FileChangerTests
     }
 
     [Test]
-    public async Task AllowedOnce_IsCopiedAndAskedAboutAgainTheNextTime()
+    public async Task FolderAllowedForTheTurn_CoversWhatIsInItAndIsCopied()
     {
-        var path = _temporary.WriteFile("outside.txt", "old");
-        _answer = (_, _) => Task.FromResult(new WriteAnswer(IsAllowed: true, FolderToAdd: null));
+        var folder = Path.Combine(_temporary.Path, "outside");
+        var path = _temporary.WriteFile("outside/a.txt", "old");
+        _answer = (_, _) => Task.FromResult(new WriteAnswer(FolderForTurn: Real(folder)));
 
         Assert.That(await WriteAsync(path, "new"), Is.Null);
         Assert.That(ReadCopy(_recorded[^1]!), Is.EqualTo("old"u8.ToArray()));
         Assert.That(_files.TakeNote(), Is.Null);
 
         Assert.That(await WriteAsync(path, "newer"), Is.Null);
+        Assert.That(await WriteAsync(Path.Combine(folder, "b.txt"), "new"), Is.Null);
+        Assert.That(await WriteAsync(Path.Combine(folder, "sub", "dir", "c.txt"), "new"), Is.Null);
+        Assert.That(_asked, Is.EqualTo(new[] { Real(path) }));
+
+        _answer = (_, _) => Task.FromResult(WriteAnswer.Refused);
+        Assert.That(await WriteAsync(Path.Combine(_temporary.Path, "outside2", "a.txt"), "new"), Does.Contain("didn't allow it"));
         Assert.That(_asked, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public async Task FolderAllowedForTheTurn_DoesNotCoverWhereLinksInItLead()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_temporary.Path, "outside")).FullName;
+        var elsewhere = Directory.CreateDirectory(Path.Combine(_temporary.Path, "elsewhere")).FullName;
+        _allowance.Folders.Add(Real(folder));
+        using var link = new FolderLink(Path.Combine(folder, "link"), elsewhere);
+
+        Assert.That(await WriteAsync(Path.Combine(link.Path, "a.txt"), "new"), Does.Contain("didn't allow it"));
+
+        Assert.That(_asked, Is.EqualTo(new[] { Real(Path.Combine(elsewhere, "a.txt")) }));
+        Assert.That(Directory.GetFiles(elsewhere), Is.Empty);
+    }
+
+    [Test]
+    public async Task FolderAllowedForTheTurn_ThatBecomesALink_IsAskedAboutAgain()
+    {
+        var folder = Path.Combine(_temporary.Path, "outside");
+        var elsewhere = Directory.CreateDirectory(Path.Combine(_temporary.Path, "elsewhere")).FullName;
+        _allowance.Folders.Add(Path.Combine(Real(_temporary.Path), "outside"));
+        using var link = new FolderLink(folder, elsewhere);
+
+        Assert.That(await WriteAsync(Path.Combine(folder, "a.txt"), "new"), Does.Contain("didn't allow it"));
+
+        Assert.That(_asked, Is.EqualTo(new[] { Real(Path.Combine(elsewhere, "a.txt")) }));
+        Assert.That(Directory.GetFiles(elsewhere), Is.Empty);
+    }
+
+    [Test]
+    public async Task FolderAllowedForTheTurn_DoesNotCoverTheDataFolderInIt()
+    {
+        var settings = _temporary.WriteFile("data/settings.json", "{}");
+        _answer = (_, _) => Task.FromResult(new WriteAnswer(FolderForTurn: Real(_temporary.Path)));
+        using var link = new FolderLink(Path.Combine(_temporary.Path, "link"), Path.Combine(_temporary.Path, "data"));
+
+        Assert.That(await WriteAsync(Path.Combine(_temporary.Path, "a.txt"), "new"), Is.Null);
+        Assert.That(await WriteAsync(settings, "new"), Does.Contain("in Raccacodey's own data folder"));
+        Assert.That(await WriteAsync(Path.Combine(link.Path, "settings.json"), "new"), Does.Contain("in Raccacodey's own data folder"));
+        Assert.That(await WriteAsync(Path.Combine(_backups, "a"), "new"), Does.Contain("in Raccacodey's own data folder"));
+
+        Assert.That(File.ReadAllText(settings), Is.EqualTo("{}"));
+        Assert.That(_asked, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task AskBeforeEdits_AsksUntilTheUserAllowsIt()
+    {
+        _asksBeforeEdits = true;
+        var path = _temporary.WriteFile("work/a.txt", "old");
+
+        Assert.That(await WriteAsync(path, "new"), Does.EndWith(
+            "wasn't changed, because the user didn't allow it. Don't try again unless they ask for it."));
+        Assert.That(await DeleteAsync(path), Does.Contain("didn't allow it"));
+        Assert.That(File.ReadAllText(path), Is.EqualTo("old"));
+        Assert.That(_recorded, Is.Empty);
+
+        _answerEdit = () => true;
+        Assert.That(await WriteAsync(path, "new"), Is.Null);
+        Assert.That(await WriteAsync(Path.Combine(_work, "sub", "b.txt"), "new"), Is.Null);
+        Assert.That(await DeleteAsync(path), Is.Null);
+
+        Assert.That(_askedAboutEdits, Is.EqualTo(new[] { Real(path), Real(path), Real(path) }));
+        Assert.That(_asked, Is.Empty);
+    }
+
+    [Test]
+    public async Task AskBeforeEdits_AllowsNothingOutsideTheFoldersOrInTheDataFolder()
+    {
+        _asksBeforeEdits = true;
+        _answerEdit = () => true;
+        Assert.That(await WriteAsync(Path.Combine(_work, "a.txt"), "new"), Is.Null);
+
+        var outside = Path.Combine(_temporary.Path, "outside.txt");
+        Assert.That(await WriteAsync(outside, "new"), Does.Contain("isn't in one of this chat's folders"));
+        Assert.That(_asked, Is.EqualTo(new[] { Real(outside) }));
+
+        _folders.Add(_temporary.Path);
+        Assert.That(await WriteAsync(Path.Combine(_temporary.Path, "data", "settings.json"), "new"),
+            Does.Contain("in Raccacodey's own data folder"));
+    }
+
+    [Test]
+    public async Task AskBeforeEdits_DoesNotAskAboutTheScratchFolder()
+    {
+        _asksBeforeEdits = true;
+
+        Assert.That(await WriteAsync(Path.Combine(_scratch, "a.txt"), "new"), Is.Null);
+
+        Assert.That(_askedAboutEdits, Is.Empty);
+    }
+
+    [Test]
+    public async Task AskBeforeEdits_AFolderAllowedForTheTurnIsNotAskedAbout()
+    {
+        _asksBeforeEdits = true;
+        var outside = Path.Combine(_temporary.Path, "outside");
+        _answer = (_, _) => Task.FromResult(new WriteAnswer(FolderForTurn: Path.Combine(Real(_temporary.Path), "outside")));
+
+        Assert.That(await WriteAsync(Path.Combine(outside, "a.txt"), "new"), Is.Null);
+        Assert.That(await WriteAsync(Path.Combine(outside, "b.txt"), "new"), Is.Null);
+        Assert.That(_asked, Has.Count.EqualTo(1));
+        Assert.That(_askedAboutEdits, Is.Empty);
+
+        // It says nothing about the chat's own folders.
+        Assert.That(await WriteAsync(Path.Combine(_work, "a.txt"), "new"), Does.Contain("didn't allow it"));
+        Assert.That(_askedAboutEdits, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task AskBeforeEdits_AnAddedFolderOnlyCoversTheFirstChange()
+    {
+        _asksBeforeEdits = true;
+        var outside = Path.Combine(_temporary.Path, "outside");
+        _answer = (_, _) =>
+        {
+            _folders.Add(outside);
+            return Task.FromResult(new WriteAnswer(FolderToAdd: outside));
+        };
+
+        Assert.That(await WriteAsync(Path.Combine(outside, "a.txt"), "new"), Is.Null);
+        Assert.That(_askedAboutEdits, Is.Empty);
+        Assert.That(await WriteAsync(Path.Combine(outside, "a.txt"), "newer"), Does.Contain("didn't allow it"));
+        Assert.That(_askedAboutEdits, Has.Count.EqualTo(1));
+        Assert.That(_asked, Has.Count.EqualTo(1));
     }
 
     [Test]
@@ -280,7 +426,7 @@ public class FileChangerTests
         _answer = (_, _) =>
         {
             _folders.Add(outside);
-            return Task.FromResult(new WriteAnswer(IsAllowed: true, outside));
+            return Task.FromResult(new WriteAnswer(FolderToAdd: outside));
         };
 
         Assert.That(await WriteAsync(Path.Combine(outside, "a.txt"), "new"), Is.Null);
@@ -301,10 +447,10 @@ public class FileChangerTests
         var link = new FolderLink(linkPath, first);
         _answer = (_, _) =>
         {
-            if (_asked.Count > 1) return Task.FromResult(new WriteAnswer(IsAllowed: false, FolderToAdd: null));
+            if (_asked.Count > 1) return Task.FromResult(WriteAnswer.Refused);
             link.Dispose();
             link = new FolderLink(linkPath, second);
-            return Task.FromResult(new WriteAnswer(IsAllowed: true, FolderToAdd: null));
+            return Task.FromResult(new WriteAnswer(FolderForTurn: Real(first)));
         };
 
         try
@@ -330,7 +476,7 @@ public class FileChangerTests
         Assert.That(await WriteAsync(Path.Combine(_work, "a.txt"), "new"), Is.Null);
         Assert.That(waiting.IsCompleted, Is.False);
 
-        answer.SetResult(new WriteAnswer(IsAllowed: true, FolderToAdd: null));
+        answer.SetResult(new WriteAnswer(FolderForTurn: Real(_temporary.Path)));
         Assert.That(await waiting, Is.Null);
     }
 

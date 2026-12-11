@@ -74,13 +74,17 @@ public class WriteQuestionTests
     public async Task OnlyTheFirstAnswerCounts()
     {
         _question.Refuse();
-        _question.AllowOnce();
+        _question.AllowOnce(_question.SuggestedFolder);
         _question.AddFolder(_question.SuggestedFolder);
 
-        Assert.That(await _question.WaitAsync(CancellationToken.None), Is.EqualTo(new WriteAnswer(false, null)));
+        Assert.That(await _question.WaitAsync(CancellationToken.None), Is.EqualTo(WriteAnswer.Refused));
     }
 
     [Test]
-    public void FolderThatWasNotOffered_CannotBeAdded() =>
-        Assert.That(() => _question.AddFolder(Path.Combine(_temporary.Path, "other")), Throws.ArgumentException);
+    public void FolderThatWasNotOffered_CannotBeAddedOrAllowed()
+    {
+        var other = Path.Combine(_temporary.Path, "other");
+        Assert.That(() => _question.AddFolder(other), Throws.ArgumentException);
+        Assert.That(() => _question.AllowOnce(other), Throws.ArgumentException);
+    }
 }

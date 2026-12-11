@@ -10,6 +10,16 @@ public class FileChangeArgsTests
             FileChangeArgs.Parse("edit_file", """{"path":"a.cs","old_string":"foo","new_string":"bar"}"""),
             Is.EqualTo(new FileChangeArgs("a.cs", "foo", "bar")));
 
+    [TestCase("true", true)]
+    [TestCase("\"true\"", true)]
+    [TestCase("false", false)]
+    [TestCase("null", false)]
+    public void Edit_SaysWhetherItReplacesEveryMatch(string replaceAll, bool expected) =>
+        Assert.That(
+            FileChangeArgs.Parse(
+                "edit_file", $$"""{"path":"a.cs","old_string":"foo","new_string":"bar","replace_all":{{replaceAll}}}"""),
+            Is.EqualTo(new FileChangeArgs("a.cs", "foo", "bar", expected)));
+
     [Test]
     public void Write_DoesNotKnowTheOldText() =>
         Assert.That(

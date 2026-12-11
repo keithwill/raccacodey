@@ -49,6 +49,9 @@ public sealed class ChatTurn
     /// running.</summary>
     public bool CanUndo => !IsUndone && Status != TurnStatus.Running && Changes.Any();
 
+    /// <summary>What the user has allowed until the turn ends.</summary>
+    internal TurnAllowance Allowance { get; } = new();
+
     /// <summary>What the turn did to files, oldest first.</summary>
     internal IEnumerable<FileChange> Changes => Items.OfType<ToolCallItem>().Select(call => call.Change).OfType<FileChange>();
 

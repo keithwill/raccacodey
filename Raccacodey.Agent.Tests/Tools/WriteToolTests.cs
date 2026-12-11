@@ -31,11 +31,13 @@ public abstract class WriteToolTests : ToolTests
         var data = Path.Combine(OuterFolder, "data");
         _files = new FileChanger(
             Path.Combine(data, "scratch"), data, Path.Combine(data, "backups"), () => [WorkingFolder],
+            new TurnAllowance(), () => false,
             (path, _) =>
             {
                 Asked.Add(path);
-                return Task.FromResult(new WriteAnswer(IsAllowed: false, FolderToAdd: null));
+                return Task.FromResult(WriteAnswer.Refused);
             },
+            (_, _) => throw new InvalidOperationException("The user doesn't want to be asked before edits."),
             change =>
             {
                 Recorded.Add(change);

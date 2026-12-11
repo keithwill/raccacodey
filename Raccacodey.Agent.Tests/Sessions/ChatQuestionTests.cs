@@ -55,7 +55,7 @@ public class ChatQuestionTests
         await UntilAsync(() => _chats.Manager.Chats.Single() is { IsRunning: true, IsWaiting: true });
         Assert.That(File.Exists(path), Is.False);
 
-        question.AllowOnce();
+        question.AllowOnce(question.SuggestedFolder);
         await sending;
 
         Assert.That(_chat.Question, Is.Null);
@@ -85,24 +85,80 @@ public class ChatQuestionTests
     }
 
     [Test]
-    public async Task AllowOnce_DoesNotCoverTheNextCall()
+    public async Task AllowOnce_CoversTheFolderUntilTheTurnEnds()
     {
         var path = _outside.WriteFile("a.txt", "old");
-        Script(path, path);
+        Script(path, path, Path.Combine(_outside.Path, "b.txt"), Path.Combine(_outside.Path, "sub", "c.txt"));
+
+        var sending = _chat.SendAsync("hi");
+        var question = await QuestionAsync();
+        Assert.That(question.Change, Is.Null);
+        question.AllowOnce(question.SuggestedFolder);
+        await sending;
+
+        Assert.That(Calls().Select(call => call.State), Is.All.EqualTo(ToolCallState.Succeeded));
+        Assert.That(Calls().Select(call => call.Result), Has.None.Contains("The user"));
+        Assert.That(File.ReadAllText(path), Is.EqualTo("new 1"));
+        Assert.That(_chat.AddedFolders, Is.Empty);
+        Assert.That(_chats.Store.ReadSession(_chat.Id).AddedFolders, Is.Null);
+        var copy = Path.Combine(_chats.Paths.BackupsFolder(_chat.Id), Calls()[0].Change!.Copy!);
+        Assert.That(File.ReadAllText(copy), Is.EqualTo("old"));
+
+        Script(path);
+        sending = _chat.SendAsync("again");
+        (await QuestionAsync(after: question)).Refuse();
+        await sending;
+        Assert.That(File.ReadAllText(path), Is.EqualTo("new 1"));
+        Assert.That(_chats.Llm.Requests[^1].Messages, Has.None.Matches<ChatMessage>(message => message.Content.Contains("[Note:")));
+
+        var result = await _chat.UndoAsync(_chat.Turns[0], []);
+        Assert.That(result.IsUndone, Is.True);
+        Assert.That(File.ReadAllText(path), Is.EqualTo("old"));
+        Assert.That(Directory.GetFiles(_outside.Path, "*", SearchOption.AllDirectories), Is.EqualTo(new[] { path }));
+    }
+
+    [Test]
+    public async Task AllowOnce_DoesNotCoverAnotherFolder()
+    {
+        Script(Path.Combine(_outside.Path, "sub", "a.txt"), Path.Combine(_outside.Path, "b.txt"));
 
         var sending = _chat.SendAsync("hi");
         var first = await QuestionAsync();
-        first.AllowOnce();
+        first.AllowOnce(first.Folders[0]);
         var second = await QuestionAsync(after: first);
-        Assert.That(File.ReadAllText(path), Is.EqualTo("new 0"));
+        Assert.That(Path.GetFileName(second.Path), Is.EqualTo("b.txt"));
         second.Refuse();
         await sending;
 
         Assert.That(Calls().Select(call => call.State), Is.EqualTo(new[] { ToolCallState.Succeeded, ToolCallState.Failed }));
-        Assert.That(File.ReadAllText(path), Is.EqualTo("new 0"));
-        Assert.That(_chat.AddedFolders, Is.Empty);
-        var copy = Path.Combine(_chats.Paths.BackupsFolder(_chat.Id), Calls()[0].Change!.Copy!);
-        Assert.That(File.ReadAllText(copy), Is.EqualTo("old"));
+    }
+
+    [Test]
+    public async Task AllowOnce_StillCountsAfterContinue_ButNotAfterARestart()
+    {
+        var path = Path.Combine(_outside.Path, "a.txt");
+        FailAfterWriting(path);
+        FailAfterWriting(path);
+        FailAfterWriting(path);
+
+        var sending = _chat.SendAsync("hi");
+        var question = await QuestionAsync();
+        question.AllowOnce(question.SuggestedFolder);
+        await sending;
+        Assert.That(_chat.CanContinue, Is.True);
+        await _chat.ContinueAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.That(Calls().Select(call => call.State), Is.EqualTo(new[] { ToolCallState.Succeeded, ToolCallState.Succeeded }));
+
+        _chats.Reload();
+        _chat = await _chats.OpenAsync(_chat.Id);
+        sending = _chat.ContinueAsync();
+        (await QuestionAsync()).Refuse();
+        await sending;
+        Assert.That(Calls()[^1].State, Is.EqualTo(ToolCallState.Failed));
+
+        void FailAfterWriting(string file) => _chats.Llm
+            .EnqueueToolCall("c", "read_file", JsonSerializer.Serialize(new { path = file, content = $"{Guid.NewGuid()}" }))
+            .EnqueueFailing(new HttpRequestException("server went away"));
     }
 
     [Test]
@@ -207,7 +263,7 @@ public class ChatQuestionTests
 
         Assert.That(sending.IsCompleted, Is.True);
         Assert.That(_chat.Question, Is.Null);
-        question.AllowOnce();
+        question.AllowOnce(question.SuggestedFolder);
         Assert.That(File.Exists(path), Is.False);
         Assert.That(Directory.Exists(_chats.Paths.SessionFolder(_chat.Id)), Is.False);
         Assert.That(_chats.Manager.Chats, Is.Empty);

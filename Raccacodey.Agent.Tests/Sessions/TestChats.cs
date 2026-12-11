@@ -32,6 +32,11 @@ internal sealed class TestChats : IAsyncDisposable
     public FakeChatCompletionClient Llm { get; } = new();
 
     public StubTool Tool { get; } = new("read_file");
+
+    /// <summary>The tools of every chat, if not only <see cref="Tool"/>. A change only counts after
+    /// <see cref="Reload"/>.</summary>
+    public IReadOnlyList<ITool>? Tools { get; set; }
+
     public AppSettings Settings { get; set; } = new(new ServerSettings("http://localhost/v1"));
 
     /// <summary>What saving the settings throws, if anything.</summary>
@@ -53,7 +58,7 @@ internal sealed class TestChats : IAsyncDisposable
     {
         Manager = new ChatManager(new ChatDependencies(
             Store,
-            new ToolSet([Tool]),
+            new ToolSet(Tools ?? [Tool]),
             Shells,
             () => Settings,
             change =>

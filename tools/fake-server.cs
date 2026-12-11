@@ -13,6 +13,8 @@
 //   reason     reasoning for 3 seconds, then an answer
 //   loop       35 calls of list_directory, one per reply, then an answer. Reaches the round trip limit,
 //              and gets to the end after Continue
+//   twice      two calls of write_file, one per reply, for two files in the folder of "outside", then an
+//              answer
 //   unknown    a call of a tool that doesn't exist, then an answer that quotes the error
 //   invalid    a call with arguments that aren't valid JSON, then an answer that quotes the error
 //   tool       a call of list_directory with ".", then an answer that quotes its result
@@ -93,6 +95,9 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
     Func<Task> send;
     if (Has("loop") && toolResults < 35)
         (name, send) = ($"loop {toolResults + 1}", () => CallToolAsync(reply, text: null));
+    else if (Has("twice") && toolResults < 2)
+        (name, send) = ($"twice {toolResults + 1}", () => CallToolAsync(
+            reply, tool: "write_file", arguments: WriteArguments(OutsidePath($"twice-{toolResults + 1}.txt"))));
     else if ((string?)last["role"] == "tool")
         (name, send) = ("answer after a tool", () => AnswerAfterToolAsync(reply, TextOf(last)));
     else if (Has("markdown"))
@@ -112,8 +117,7 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
     else if (Has("delete"))
         (name, send) = ("delete", () => CallToolAsync(reply, tool: "delete_file", arguments: InPieces(new { path = "notes.txt" })));
     else if (Has("outside"))
-        (name, send) = ("outside", () => CallToolAsync(reply, tool: "write_file", arguments: WriteArguments(
-            Path.Combine(Path.GetTempPath(), "raccacodey-fake", "notes.txt").Replace('\\', '/'))));
+        (name, send) = ("outside", () => CallToolAsync(reply, tool: "write_file", arguments: WriteArguments(OutsidePath("notes.txt"))));
     else if (Has("error"))
         (name, send) = ("error", () => FailAsync(reply));
     else if (Has("slow"))
@@ -265,6 +269,9 @@ static async Task CallToolAsync(
     }
     await reply.EndAsync("tool_calls");
 }
+
+static string OutsidePath(string name) =>
+    Path.Combine(Path.GetTempPath(), "raccacodey-fake", name).Replace('\\', '/');
 
 static string[] WriteArguments(string path) => InPieces(new
 {

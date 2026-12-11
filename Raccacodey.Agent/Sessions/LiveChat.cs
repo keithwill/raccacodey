@@ -384,8 +384,10 @@ public sealed class LiveChat
                 ?? throw new InvalidOperationException("There is no server to send this to. Add one in the server settings.");
             files = new FileChanger(
                 ScratchFolder, _dependencies.Store.DataFolder, _dependencies.Store.GetBackupsFolder(Id),
-                GetFolders, (path, token) => AskAboutFolderAsync(turn, path, token), change => RecordChange(turn, change),
-                _dependencies.FileGate);
+                GetFolders, turn.Allowance, AsksBeforeEdits,
+                (path, token) => AskAboutFolderAsync(turn, path, token),
+                (path, token) => AskAboutEditAsync(turn, path, token),
+                change => RecordChange(turn, change), _dependencies.FileGate);
             var commands = new CommandApprover(
                 shell, () => _dependencies.GetSettings().Permissions, SavePrefixes,
                 (question, token) => AskAsync(turn, question, token));
@@ -475,15 +477,43 @@ public sealed class LiveChat
         lock (_gate) return _folder is null ? [.. _addedFolders] : [_folder, .. _addedFolders];
     }
 
-    /// <summary>Asks the user whether a tool can change a file, and adds the folder if that is the answer.
-    /// Only called by the tool, while the run waits for it.</summary>
+    private bool AsksBeforeEdits() => _dependencies.GetSettings().Permissions is { AskBeforeEdits: true };
+
+    /// <summary>Asks the user whether a tool can change a file outside the chat's folders, and adds the
+    /// folder if that is the answer. Only called by the tool, while the run waits for it.</summary>
     private async Task<WriteAnswer> AskAboutFolderAsync(ChatTurn turn, string path, CancellationToken cancellationToken)
     {
-        var question = new WriteQuestion(GetRunningCall(turn).ToolName, path);
+        var call = GetRunningCall(turn);
+        var change = AsksBeforeEdits() ? await ReadProposedChangeAsync(call, path, cancellationToken).ConfigureAwait(false) : null;
+        var question = new WriteQuestion(call.ToolName, path, change);
         var answer = await AskAsync(turn, question, cancellationToken).ConfigureAwait(false);
         // Without a note, because the result of the tool says it.
         if (answer.FolderToAdd is { } folder) AddFolder(folder, withNote: false);
         return answer;
+    }
+
+    /// <summary>Asks the user whether a tool can change a file in the chat's folders. Only called by the
+    /// tool, while the run waits for it.</summary>
+    private async Task<bool> AskAboutEditAsync(ChatTurn turn, string path, CancellationToken cancellationToken)
+    {
+        var call = GetRunningCall(turn);
+        var change = await ReadProposedChangeAsync(call, path, cancellationToken).ConfigureAwait(false);
+        return await AskAsync(turn, new EditQuestion(call.ToolName, path, change), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>What a call is about to change in a file, or null if it deletes it. Throws if the file
+    /// can't be read, which the tool reports to the model.</summary>
+    private static async Task<ProposedChange?> ReadProposedChangeAsync(
+        ToolCallItem call, string path, CancellationToken cancellationToken)
+    {
+        if (FileChangeArgs.Parse(call.ToolName, call.ArgumentsJson) is not { } args) return null;
+        if (args.OldText is not null)
+            return new ProposedChange(args.OldText, args.NewText, IsWholeFile: false, args.IsEveryMatch);
+
+        var oldText = File.Exists(path)
+            ? TextContent.TryDecode(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false))?.Text
+            : "";
+        return new ProposedChange(oldText, args.NewText, IsWholeFile: true, IsEveryMatch: false);
     }
 
     /// <summary>Shows a question and waits for the answer. Only called by a tool, while the run waits for

@@ -7,8 +7,9 @@ namespace Raccacodey.Agent.Files;
 public interface IFileChanger
 {
     /// <summary>Gets a file ready to be changed, whether or not it exists. Asks the user if it is outside
-    /// the chat's folders, so check first what can be checked. Then waits while any other chat is changing
-    /// one, so dispose the target soon, and before opening another.</summary>
+    /// the chat's folders, or if they want to be asked before edits, so check first what can be checked.
+    /// Then waits while any other chat is changing one, so dispose the target soon, and before opening
+    /// another.</summary>
     /// <param name="path">An absolute path.</param>
     /// <param name="cancellationToken">Also stops making the copy, but not the change itself.</param>
     Task<FileTargetResult> OpenAsync(string path, CancellationToken cancellationToken);

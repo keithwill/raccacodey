@@ -1,0 +1,13 @@
+@* Asks whether a tool can change a file in the chat's folders. Give it the question as its @key. Like
+   WriteQuestionView it mustn't take the focus. *@
+<div class="question" role="group" aria-label="Question about a change">
+    <FileQuestionContent ToolName="@Question.ToolName" Path="@Question.Path" Change="Question.Change" />
+    <div class="answers">
+        <MudButton Size="Size.Small" OnClick="Question.Refuse">Don't allow</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="Question.AllowOnce">Allow once</MudButton>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EditQuestion Question { get; set; } = null!;
+}

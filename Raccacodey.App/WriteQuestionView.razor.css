@@ -1,13 +1,6 @@
-.path {
-    margin: 0.25rem 0 0.5rem;
-    font-family: monospace;
-}
-
 fieldset {
     min-width: 0;
-    /* A long list scrolls, so that the buttons stay in a small window. */
-    max-height: 30vh;
-    overflow-y: auto;
+    margin-bottom: 0.5rem;
     border: 0;
 }
 
