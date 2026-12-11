@@ -4,7 +4,7 @@ A desktop AI agent for local models. Open it like any other app, give it the URL
 of an OpenAI-compatible server, and chat. It is mainly for coding and small games.
 
 It is at an early stage. For now it can read, search and change your files, run commands,
-start background processes and hand out work to subagents. [doc/design.md](doc/design.md)
+start background processes, hand out work to subagents and summarize long chats. [doc/design.md](doc/design.md)
 describes what is planned.
 
 ## What it does
@@ -21,6 +21,8 @@ describes what is planned.
   output. See [Background processes](#background-processes).
 - **Hands out work to subagents**, so that a chat takes longer to fill the model's context.
   See [Subagents](#subagents).
+- **Summarizes long chats**, so that a chat that fills the model's context can go on. See
+  [Long chats](#long-chats).
 - **Undoes the changes of a turn**, also of an older one. See [Undo](#undo).
 - **Works in a folder you choose** for each chat, before its first message. If that
   folder has an `AGENTS.md` or a `CLAUDE.md`, it is given to the model. If it has both,
@@ -29,14 +31,11 @@ describes what is planned.
 - **Saves chats** and lists them in a sidebar, where they can be reopened, continued,
   renamed and deleted. A chat goes on working while you look at another.
 - **Shows what the model does**: its reasoning, each use of a tool with the result,
-  and how much of the context is used if the server reports it.
+  and how much of the model's context the chat takes up.
 
 The folders of a chat limit where the model can write with its file tools, not what its
 commands can change or what it can read. It can read any file your account can read,
 without asking, and what it reads is sent to the server.
-
-Long chats aren't shortened, so one that fills the model's context has to be
-continued in a new chat. With [subagents](#subagents), it takes longer to get there.
 
 ## Writing files
 
@@ -172,6 +171,39 @@ another subagent:
 A subagent can't go on after the app has been closed. Its card keeps what it had done, and your
 next message tells the model that it was stopped and which files it had changed.
 
+## Long chats
+
+When a chat has filled about three quarters of the model's context, the model writes a summary
+of the older messages and goes on from there. This can happen in the middle of a turn, and in
+a [subagent](#subagents) too. A card "The chat was summarized" shows where it happened. It stays
+closed, and has the summary when you open it.
+
+**The model only has the summary in place of the older messages.** It keeps its instructions,
+the newest messages, and the message it is working on, word for word. The app adds the folders,
+the shell, the background processes that are running and the files changed so far, so these
+don't depend on the summary. You still see the whole chat, but the model can't look up what was
+replaced. If something from before matters, say it again.
+
+If a summary fails, the model is asked once more for a shorter one. If that fails too, the turn
+ends with an error, and Try again tries it again. The chat stays as it was until a summary has
+worked.
+
+**The button** beside the context display, below the message box, summarizes the chat now,
+while it isn't running. It keeps only the newest messages, so it is meant for after a task,
+before you start another one. Stop ends it, and the chat stays as it was. An error is shown at
+the bottom of the window.
+
+**Summarizing can be turned off** in the [settings](#settings). A chat that fills the context
+then ends with the server's error, which says to use the button or start a new chat. The button
+works with summarizing turned off too.
+
+**The app needs to know the size of the context.** Many servers report it, such as llama.cpp
+and vLLM, and the size that the server reports always counts. If yours doesn't, connect to it in
+the settings, and enter the size in the field that then appears below the model. Without it, a
+chat is only summarized once the server refuses a request as too long. Some servers, Ollama
+among them, instead leave out the start of a long prompt without saying so, and the model then
+forgets the start of the chat, with its instructions.
+
 ## Undo
 
 A turn that changed files ends with their names and an Undo button. Undo puts the files back
@@ -193,13 +225,16 @@ changes large files many times can take up a lot of space.
 
 The gear opens the settings in place of the chat:
 
-- **Server**: the URL, the API key and the model.
+- **Server**: the URL, the API key and the model, and the size of the model's context if the
+  server doesn't report it. See [Long chats](#long-chats).
 - **Permissions**: whether to ask before edits, whether to ask about commands or allow them
   all, the shell, and the list of saved prefixes, which you can add to, edit and remove.
   These are saved at once and count for every chat, also while it works.
 - **System prompt**: the text at the start of the instructions for the model. The app always
   adds a paragraph about subagents, the folders, the shell and `AGENTS.md` or `CLAUDE.md` after
   it. Only new chats and new subagents use a changed text.
+- **Long chats**: whether to summarize long chats, which is on unless you turn it off. See
+  [Long chats](#long-chats). A change is saved at once, and counts from the next request.
 - **Limit**: how many requests the model can make before it pauses, which is 100 unless you
   change it. This is for a model that goes in circles. After the pause, you can let it go on.
   The model needs another request each time it has used tools, and each subagent has a count

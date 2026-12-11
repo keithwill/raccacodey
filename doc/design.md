@@ -1,6 +1,6 @@
 # Raccacodey design sketch
 
-Status: draft, 2026-12-10. Steps 1 to 5 of the [build order](#build-order) are built, following the plans linked there. The rest isn't built yet.
+Status: draft, 2026-12-10. Steps 1 to 5 of the [build order](#build-order) are built, and so is the first part of step 6, summarizing and the context size field, following the plans linked there. The rest isn't built yet.
 
 Raccacodey is a desktop AI agent for local models. You open it like any other app, give it the URL of an OpenAI-compatible server, and chat. It can read anything you can read, write in the folders you add, and run the commands you allow. It is mainly for coding and small games, but handles general requests too.
 
@@ -171,6 +171,7 @@ There is one kind. `run_subagent` takes only a `prompt`.
 - Subagents run one at a time, which suits a local server.
 - **Its transcript opens inside the card** of the tool call, also while it works. The card has a Stop button, which ends only the subagent.
 - **It can't go on after a restart**, because only what the card shows is saved, not its messages.
+- **Its chat is [summarized](#long-chats) like the main one**, with its task kept word for word. The switch counts for it too, and the card shows the summary.
 
 ### The limit
 
@@ -219,7 +220,27 @@ Carried over from yamca. `start_process` starts something long-lived, such as `d
 
 First run asks for a URL and optional API key, tests them, and lists the server's models to choose from. Changing server or model later is the same form. Nothing in the app names a particular server.
 
-Context size is read from the server when it reports one, as yamca does for llama.cpp and vLLM. If it doesn't, an optional field sets it. Long chats are summarized automatically as they approach the limit. This is on by default, unlike yamca.
+**The context size** is read from the server when it reports one, as yamca does for llama.cpp and vLLM. The server is asked again in every run, without waiting for the answer, and the last answer counts until then. If it reports none, the form shows an optional field "Context size (tokens)" below the model, which is saved with the server, from 1,000 to 10,000,000. The size that the server reports always wins, and saving the form then clears the field. vLLM can have a size for each model, so the form asks again when another model is chosen.
+
+Long chats are [summarized](#long-chats) as they approach the size. This is on by default, unlike yamca.
+
+## Long chats
+
+A chat that is about to fill the model's context is summarized, and the model goes on from the summary. The details are in the [plan](plans/2026-12-11-summarizing.md).
+
+- **Before every request**, not only between turns as in yamca, because one turn can make 100 requests. If the next request would be above 75% of the context, and the part to replace makes up at least 15% of it, the chat is summarized. If it is then still above 90%, the longest tool results of the newest round are shortened, to no less than 2,000 characters, with a note to the model. The card on screen keeps the whole result.
+- **When the context turns out to be full**, it is summarized without those conditions, and the request is sent once more. That is when the server refuses a request as too long (with the errors of llama.cpp and vLLM, or the code `context_length_exceeded`), or when a reply is cut off at 95% of a known size. If the request sent again ends in the same way, the turn fails. Without a known size, this is the only way a chat is summarized by itself.
+- **What is kept**: the system prompt, which never changes, so it stays in the server's cache, then the newest round, and those before it while all of them together are at most 20% of the context. A round is a user message, or a reply with the results of its tool calls, and is never split. Everything else is replaced by one user message.
+- **The summary is asked for in the chat itself**, with the same system prompt, tools and messages and a text at the end, so a local server has nearly all of it in its prompt cache. It asks for at most 500 words, without tools. Yamca sends a transcript with another prompt, which the server has to read from the start.
+- **The user message** has the summary, then facts that the app knows itself, so they don't depend on the model: the folders, the shell, the background processes that are running, the last 30 changed files, and for the main model a paused subagent. Then comes the message of the turn, word for word, so that the task can't get lost. A later summary replaces this message like any other.
+- **If it fails**, because the reply has a tool call, no text, or the context was full, it is asked for once more in a short form: without tools, with tool results cut to 2,000 characters, and without the oldest rounds until it fits in 60% of the context. If that fails too, the turn fails with "The chat couldn't be summarized.", and Try again repeats it. The messages only change once a summary has worked.
+- **The model can't look up the replaced messages.** The user still sees all of them, because what is on screen is kept apart from what the model gets. A card where the summary was made has its text, and stays closed.
+- **Neither a summary nor a request sent again counts** for the [limit](#the-limit).
+- **Subagents** are summarized in the same way, with their task as the message of the turn.
+
+**The switch** "Summarize long chats" is in the settings, in "Long chats". It is asked for before every request. With it off, a full context ends the turn with the server's error, after a sentence that says to use the button or start a new chat.
+
+**The button** beside the context display summarizes now, while the chat isn't running, also with the switch off. It keeps only the newest round, because the user has usually finished something. The chat counts as running meanwhile, so Stop ends it, and the messages stay as they were. Subagents have no button.
 
 ## Prompt and theme
 
@@ -235,10 +256,10 @@ Context size is read from the server when it reports one, as yamca does for llam
 Everything is plain JSON and ordinary files, in the user's local app data folder (`%LOCALAPPDATA%\Raccacodey` on Windows):
 
 ```
-settings.json                server, permissions, allowed prefixes, shell, system prompt, limit of requests
+settings.json                server with its context size, permissions, allowed prefixes, shell, system prompt, whether to summarize, limit of requests
 raccacodey.lock              held while the app runs, so only one copy does
 sessions/<id>/session.json   title, folders, shell, dates, background processes the model believes to be running
-sessions/<id>/chat.json      messages of the main model, and what the chat showed, with the steps of its subagents
+sessions/<id>/chat.json      messages of the main model, and what the chat showed, with the steps of its subagents and the summaries
 sessions/<id>/scratch/
 sessions/<id>/backups/
 processes/<name>-<n>.txt     output of the background processes
@@ -247,7 +268,7 @@ webview/                     WebView2's own data (Windows)
 
 `session.json` is separate so the sidebar can be filled without reading whole chats.
 
-`chat.json` is written whole after each tool result, also one of a subagent.
+`chat.json` is written whole after each tool result, also one of a subagent. After a summary, its messages are what the model has: the summary and the newest ones. What the chat showed stays whole, with a `summary` item where it was made, saved in the same write. One that isn't complete is never saved.
 
 Each start of a background process writes to files of its own in `processes/`. A file is full at 10 MB, and only the last two of each start are kept. The folder is emptied when the app starts.
 
@@ -264,7 +285,7 @@ Code is copied, not shared, so fixes don't flow between the two.
 | File and search tools | Writable folder check |
 | `ShellResolver`, `BackgroundProcessManager`, and `ProcessRunner` with new output handling | File copies and Undo |
 | `SubagentRunner`, without definitions | Session list, storage and chat view model |
-| `ContextCompactor`, `MarkdownRenderer`, diff and tool call views | `Program.cs` and layout |
+| `MarkdownRenderer`, diff and tool call views | `Program.cs` and layout, and summarizing, of which only the idea of `ContextCompactor` was kept |
 
 ## Build order
 
@@ -275,7 +296,7 @@ Each step ends with something that runs.
 3. **Commands** ([plan](plans/2026-12-10-commands.md)). `run_command`, long output, prefixes, the approval prompt, "ask before edits", the settings page with the editable system prompt.
 4. **Background processes** ([plan](plans/2026-12-10-background-processes.md)). `start_process`, `get_process_output` and `stop_process`, the Processes page, notes to the model, and stopping everything a command started.
 5. **Subagent** ([plan](plans/2026-12-11-subagent.md)). `run_subagent` and `stop_subagent`, its work on a card in the chat, messages that interrupt it, and the limit of requests as a setting.
-6. **Finish.** Summarizing and the context size field, theme, icon, first-run polish, a zip per platform.
+6. **Finish.** Summarizing and the context size field ([plan](plans/2026-12-11-summarizing.md)), theme, icon, first-run polish, a zip per platform.
 
 Installing is a self-contained zip at first. winget, Chocolatey or the Microsoft Store can come later.
 
