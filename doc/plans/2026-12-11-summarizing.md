@@ -217,7 +217,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Unit tests for the short form and for shortening results, also with an emoji where the text is cut.
   - Run 3.
 
-- [ ] **3. Summarize in the loop**
+- [x] **3. Summarize in the loop** (d552b39)
   - Add `ContextFullException`, `ContextSummarizer`, the events, and the check in `AgentLoop`. No chat has a summarizer yet.
   - Unit tests for when: below and above 75%, too little to gain, the switch changed during a turn, an unknown size, a refused request, a reply cut off by the context, one cut off by a limit of the server, and the same again after a summary.
   - Unit tests for the request: the same messages and tools as before up to the cut, the text joined to a tool result, and the short form after a tool call, after no text and at once.
