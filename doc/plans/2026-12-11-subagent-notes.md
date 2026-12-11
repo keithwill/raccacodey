@@ -41,3 +41,10 @@ What each step of the [plan](2026-12-11-subagent.md) learned that later steps ne
 - **For the README**: if the app is killed while the subagent is writing, its card has the steps so far but not the unfinished text, as for the main model. After closing the window, that text is there too. The app only has a dark mode.
 - **Repeating the checks**: the app was driven over the debug port with a script that isn't in the repository. `delegate write` only counts as a change if the chat has a working folder: send a message, close the app, set `folder` in `session.json`, and start it again. After a restart, wait for the list of chats before clicking in it. The main model answers an interruption in about a second, so look at the paused state within half a second. For Stop, count the shells that have the app as their parent in `Win32_Process`.
 - **The tests** are still 1,614 passed and 106 skipped, in about 4.1 minutes. The app has no tests of its own, so only the checks in the running app cover this step.
+
+## Step 6: Publish and document
+
+- **The published app passes the checks of step 5**, driven over the debug port with a new data folder. `win-x64` is 93 MB, `linux-x64` 95 MB and `osx-arm64` 99 MB, as `du` counts them.
+- **For step 6 of the build order, summarizing**: there are two kinds of history. That of the chat is in `LiveChat._session`, which only the run may change, and `TakeSnapshot` makes a change of it the one that is saved. That of a subagent is in `SubagentRun._session`, and isn't saved. A subagent has no display of its context, and its token counts don't reach the chat.
+- **Where it can happen**: a full context is an error of the server now, and "Try again" repeats the same request. A summary must keep each tool call together with its result, and during an interruption the main model must still know that a subagent is paused. The steps on screen are in `ChatTurn` and not in the messages, so they can stay whole.
+- **Left alone**: the hint below the system prompt in the settings says "Only new chats use this". A new subagent in an old chat uses the changed text too, as the README and the design doc now say.
