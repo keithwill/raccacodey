@@ -253,7 +253,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
     - With the switch off, the error says what to do, and the button then helps.
     - After a restart, the card is still there, and the chat goes on.
 
-- [ ] **6. Publish and document**
+- [x] **6. Publish and document** (482ba6f)
   - Publish for `win-x64`, `linux-x64` and `osx-arm64` as before. Run the Windows publish and repeat the checks of step 5. Run all integration tests without a filter.
   - Update `README.md`: long chats are summarized in place of "Long chats aren't shortened", what the model still has afterwards, the button, the switch, and the context size field.
   - Update `design.md`: the status, a link to this plan in step 6 of the build order, when and how a chat is summarized, that subagents are too, the switch and the button, and `settings.json` and `chat.json` in [Storage](../design.md#storage).
