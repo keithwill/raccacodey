@@ -1,6 +1,6 @@
 # Raccacodey design sketch
 
-Status: draft, 2026-12-10. Steps 1 to 5 of the [build order](#build-order) are built, and so is the first part of step 6, summarizing and the context size field, following the plans linked there. The rest isn't built yet.
+Status: draft, 2026-12-10. Steps 1 to 6 of the [build order](#build-order) are built, following the plans linked there, apart from the zip per platform, which is future work.
 
 Raccacodey is a desktop AI agent for local models. You open it like any other app, give it the URL of an OpenAI-compatible server, and chat. It can read anything you can read, write in the folders you add, and run the commands you allow. It is mainly for coding and small games, but handles general requests too.
 
@@ -249,6 +249,9 @@ A chat that is about to fill the model's context is summarized, and the model go
 - After that text comes a fixed paragraph, which tells the model to give the parts of a larger task to subagents and to do small tasks itself. Without it, the model we tried did everything itself. It isn't part of the built-in text, because subagents get that too and can't start others, and because the user's own text replaces it.
 - If the working folder has an `AGENTS.md`, it is included when the session starts. Otherwise `AGENT.md` and then `CLAUDE.md` are tried. Only the first that has any text is used, and upper and lower case don't matter.
 - The raccoon theme is in the UI only: icon, colors, empty states. Nothing in the prompts or replies.
+- **The theme is dark only**, with no light one and no setting. The surfaces are warm charcoal grays, the sidebar darkest, like the mask, and the accent is amber. Warning is orange, to keep the questions apart from the amber. Every text has a contrast of at least 4.5:1 on its background. One class holds the palette, for the main window and the "already open" one.
+- **The icon** is a raccoon face with a dark mask and amber eyes, drawn as an SVG. A script makes the `.ico` and `.png` from it, which are checked in.
+- **The empty states**: a chat without turns shows the raccoon, faded, with what to do first: choose a folder before the first message, or work in the scratch folder, and what the agent does without asking. While there are no chats, the sidebar says that they appear once they have a message. The message box has the focus when a chat appears, also after the first run's Save.
 - Images in replies are shown as links. Loading them would let text in a file trick the model into sending data out through an image address.
 
 ## Storage
@@ -296,9 +299,9 @@ Each step ends with something that runs.
 3. **Commands** ([plan](plans/2026-12-10-commands.md)). `run_command`, long output, prefixes, the approval prompt, "ask before edits", the settings page with the editable system prompt.
 4. **Background processes** ([plan](plans/2026-12-10-background-processes.md)). `start_process`, `get_process_output` and `stop_process`, the Processes page, notes to the model, and stopping everything a command started.
 5. **Subagent** ([plan](plans/2026-12-11-subagent.md)). `run_subagent` and `stop_subagent`, its work on a card in the chat, messages that interrupt it, and the limit of requests as a setting.
-6. **Finish.** Summarizing and the context size field ([plan](plans/2026-12-11-summarizing.md)), theme, icon, first-run polish, a zip per platform.
+6. **Finish.** Summarizing and the context size field ([plan](plans/2026-12-11-summarizing.md)), and the theme, icon and first-run polish ([plan](plans/2026-12-11-finish.md)).
 
-Installing is a self-contained zip at first. winget, Chocolatey or the Microsoft Store can come later.
+For now, installing is publishing to a folder, as the README describes. A self-contained zip per platform is future work, as are winget, Chocolatey and the Microsoft Store.
 
 ## Risks
 

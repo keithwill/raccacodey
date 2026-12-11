@@ -282,6 +282,26 @@ Then start `Raccacodey.exe` in that folder. It needs the other files there, abou
 100 MB in all. For the untested platforms, use `linux-x64` or `osx-arm64` in place of
 `win-x64`.
 
+## The icon
+
+The icon is a raccoon face, drawn as an SVG in `Raccacodey.App/Icon/raccacodey.svg`. The exe
+has it built in, and the window shows it. On Linux the window's icon is set but hasn't been
+seen, and macOS gets no icon until there is an app bundle.
+
+The `.ico` for Windows and the `.png` for Linux beside the SVG are made from it by a script,
+and checked in, so that building needs neither Python nor Edge. After changing the SVG, run
+from the repository's root:
+
+```sh
+python tools/make-icon.py
+```
+
+It needs Python with Pillow (`pip install pillow`), and Edge, which draws the SVG. Give
+`--edge <path>` for an Edge or Chrome at another place.
+
+The empty chat shows the same raccoon from `Raccacodey.App/wwwroot/raccacodey.svg`, which is
+a copy of the SVG. Copy it there again when the icon changes, because the script doesn't.
+
 ## Your data
 
 Settings and chats are plain files in `%LOCALAPPDATA%\Raccacodey`. The API key is
