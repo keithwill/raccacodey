@@ -169,7 +169,7 @@ The tools reach the manager through `ToolContext.Processes`, which `LiveChat` pr
 
 Each step is one commit. All tests pass at the end of every step, and the build gives no warnings.
 
-- [ ] **1. End everything a command started**
+- [x] **1. End everything a command started** (8f5b318)
   - Add `ProcessGroup`, and use it in `CommandRunner` for a timeout and Stop. Update the comments there that say what isn't reached.
   - Test on Windows, in each installed shell: a timeout and Stop with `sleep 60; echo x` and `sleep 60 | cat` in Git Bash, also in a command over 8,000 bytes, leave nothing running. What a command leaves behind when it ends normally goes on. `HasRunning` is right before and after.
   - Test `endsWithApp` by closing the group while something is running.
