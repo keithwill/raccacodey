@@ -99,9 +99,18 @@ public sealed class ChatSession
     internal static int EstimateTokens(IEnumerable<ChatMessage> messages) =>
         ToTokens(messages.Sum(EstimateChars));
 
+    /// <summary>Adds a message of the user. If the only message after the system message is a summary, as after the
+    /// button's, the new one is joined to its end, so that there are never two user messages in a row.</summary>
     public void AppendUser(string content, IReadOnlyList<ChatImage>? images = null)
     {
         ArgumentNullException.ThrowIfNull(content);
+        if (_messages.Count == 2 && HistoryCut.IsSummary(_messages[1]))
+        {
+            var summary = _messages[1];
+            ReplaceMessages(
+                [_messages[0], summary with { Content = $"{summary.Content}\n\n{content}", Images = images }]);
+            return;
+        }
         Add(new ChatMessage(ChatRole.User, content, Images: images));
     }
 

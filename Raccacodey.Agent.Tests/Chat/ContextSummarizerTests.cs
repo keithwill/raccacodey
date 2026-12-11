@@ -8,7 +8,8 @@ namespace Raccacodey.Agent.Tests.Chat;
 /// <summary>Summaries in the loop. The tool definitions count for about 18 tokens.</summary>
 public class ContextSummarizerTests
 {
-    // 400 characters are 100 tokens, so that a context of 1,000 starts a summary above 750 and keeps 200.
+    // 400 characters are 100 tokens, so that a context of 1,000 starts a summary above 750, and uses the short form at
+    // once above 900.
     private const int Size = 1000;
     private static readonly string Hundred = new('x', 400);
     private static readonly ToolContext Context = TestToolContext.Create(Path.GetTempPath());
@@ -58,7 +59,7 @@ public class ContextSummarizerTests
     [Test]
     public async Task AboveTheShare_SummarizesBeforeTheRequest()
     {
-        // 800 tokens and the tools. The newest message and the reply before it are kept.
+        // 800 tokens and the tools.
         AddPairs(4);
         _llm.EnqueueText("The summary").EnqueueText("hello");
 
@@ -66,7 +67,7 @@ public class ContextSummarizerTests
         var before = _session.Messages.ToList();
         var events = await CollectAsync(turn);
 
-        var summarized = HistoryCut.Replace(before, 8, "The summary", Facts, "go");
+        var summarized = HistoryCut.Replace(before, "The summary", Facts, "go");
         Assert.Multiple(() =>
         {
             Assert.That(events.Where(ev => ev is not AssistantMessageEvent), Is.EqualTo(new ChatStreamEvent[]
@@ -78,8 +79,8 @@ public class ContextSummarizerTests
                 new AssistantTokenEvent("hello"),
                 new TurnCompleteEvent(TurnCompletionReason.AssistantReply),
             }));
-            // The same messages and tools up to the cut, and the text joined to the last of them.
-            Assert.That(_llm.Requests[0].Messages, Is.EqualTo(WithRequest(before.Take(8))));
+            // The same messages and tools as the request would have had, and the text joined to the last of them.
+            Assert.That(_llm.Requests[0].Messages, Is.EqualTo(WithRequest(before)));
             Assert.That(_llm.Requests[0].Tools, Is.EqualTo(_tools.Definitions));
             Assert.That(_llm.Requests[1].Messages, Is.EqualTo(summarized));
             Assert.That(_session.Messages, Is.EqualTo(summarized.Append(Reply("hello"))));
@@ -89,11 +90,12 @@ public class ContextSummarizerTests
     [Test]
     public async Task TooLittleToGain_SendsTheRequestAsItIs()
     {
-        // The newest round is 800 tokens, and what is before it is too small to be worth it.
+        // The system prompt is 800 tokens, and what is after it is too small to be worth it.
+        UseSystemPrompt(string.Concat(Enumerable.Repeat(Hundred, 8)));
         _session.AppendUser("a");
         _session.AppendAssistant("b", []);
         _session.AppendUser("c");
-        AddToolRound("c1", string.Concat(Enumerable.Repeat(Hundred, 8)));
+        AddToolRound("c1", Hundred);
         var before = _session.Messages.ToList();
         _llm.EnqueueText("ok");
 
@@ -106,10 +108,12 @@ public class ContextSummarizerTests
     [Test]
     public async Task AboveTheShareForShortening_ShortensTheNewestResults()
     {
-        _session.AppendUser("a");
-        _session.AppendAssistant("b", []);
+        // Of 10,000 tokens, the system prompt has 8,000, and the result 1,400, which is too little to summarize. The
+        // result can only lose about 875.
+        _size = 10_000;
+        UseSystemPrompt(string.Concat(Enumerable.Repeat(Hundred, 80)));
         _session.AppendUser("c");
-        AddToolRound("c1", string.Concat(Enumerable.Repeat(Hundred, 9)));
+        AddToolRound("c1", string.Concat(Enumerable.Repeat(Hundred, 14)));
         _llm.EnqueueText("ok");
 
         var events = await CollectAsync(_loop.ContinueTurnAsync());
@@ -118,8 +122,7 @@ public class ContextSummarizerTests
         Assert.Multiple(() =>
         {
             Assert.That(events, Has.None.InstanceOf<SummaryStartedEvent>());
-            Assert.That(sent[^1].Content, Does.EndWith(HistoryCut.ShortenedNote));
-            Assert.That(_session.CountInputTokens(_tools.Definitions), Is.LessThanOrEqualTo(Size * 0.75 + 2));
+            Assert.That(sent[^1].Content, Is.EqualTo($"{new string('x', 2000)}\n{HistoryCut.ShortenedNote}"));
             Assert.That(_session.Messages.SkipLast(1), Is.EqualTo(sent));
         });
     }
@@ -196,8 +199,11 @@ public class ContextSummarizerTests
                 new AssistantTokenEvent("hello"),
                 new TurnCompleteEvent(TurnCompletionReason.AssistantReply),
             }));
-            Assert.That(_llm.Requests[2].Messages[1].Content, Does.StartWith(HistoryCut.SummaryHeading));
-            Assert.That(_llm.Requests[2].Messages[^1], Is.EqualTo(new ChatMessage(ChatRole.User, "go")));
+            Assert.That(_llm.Requests[2].Messages, Has.Count.EqualTo(2));
+            Assert.That(_llm.Requests[2].Messages[1].Content, Does.StartWith(HistoryCut.SummaryHeading)
+                .And.EndWith($"{HistoryCut.TurnMessageHeading}\n\ngo"));
+            // Without a size, the count is the size, and it is above 90% of itself.
+            Assert.That(_llm.Requests[1].Tools, size is null ? Is.Empty : Is.EqualTo(_tools.Definitions));
         });
     }
 
@@ -215,12 +221,14 @@ public class ContextSummarizerTests
 
         await CollectAsync(_loop.RunTurnAsync("go"));
 
-        // About 420 tokens worked, and the 400 to replace don't fit in 75% of that, so the short form is used at once.
-        // With the count of about 1,020, they would.
+        // About 420 tokens worked, and the count of about 1,020 is above 90% of that, so the short form is used at
+        // once. It would not be above 90% of itself.
         Assert.Multiple(() =>
         {
             Assert.That(_llm.Requests[2].Tools, Is.Empty);
-            Assert.That(_llm.Requests[3].Messages[^1].Content, Does.EndWith(HistoryCut.ShortenedNote));
+            Assert.That(_llm.Requests[2].Messages.Single(m => m.Role == ChatRole.Tool).Content,
+                Does.Contain($"y\n{HistoryCut.ShortenedNote}\n\n{ContextSummarizer.Request}"));
+            Assert.That(_llm.Requests[3].Messages, Has.Count.EqualTo(2));
             Assert.That(_session.Messages[^1], Is.EqualTo(Reply("done")));
         });
     }
@@ -299,7 +307,7 @@ public class ContextSummarizerTests
     [Test]
     public async Task Request_IsJoinedToAToolResult()
     {
-        // About 840 tokens, of which 720 are replaced.
+        // About 840 tokens.
         _session.AppendUser("a");
         for (var i = 0; i < 8; i++) AddToolRound($"c{i}", Hundred);
         var before = _session.Messages.ToList();
@@ -307,14 +315,12 @@ public class ContextSummarizerTests
 
         await CollectAsync(_loop.ContinueTurnAsync());
 
-        // Only the newest round is kept, because two are just over 200 tokens with their calls.
-        var firstKept = before.Count - 2;
         Assert.Multiple(() =>
         {
-            Assert.That(_llm.Requests[0].Messages, Is.EqualTo(WithRequest(before.Take(firstKept))));
+            Assert.That(_llm.Requests[0].Messages, Is.EqualTo(WithRequest(before)));
             Assert.That(_llm.Requests[0].Messages[^1].Role, Is.EqualTo(ChatRole.Tool));
             Assert.That(_llm.Requests[0].Tools, Is.EqualTo(_tools.Definitions));
-            Assert.That(_llm.Requests[1].Messages, Is.EqualTo(HistoryCut.Replace(before, firstKept, "The summary", Facts, "go")));
+            Assert.That(_llm.Requests[1].Messages, Is.EqualTo(HistoryCut.Replace(before, "The summary", Facts, "go")));
         });
     }
 
@@ -327,9 +333,8 @@ public class ContextSummarizerTests
 
         await CollectAsync(_loop.ContinueTurnAsync());
 
-        // The newest reply and the user message before it are kept.
         Assert.That(_llm.Requests[0].Messages,
-            Is.EqualTo(before.Take(7).Append(new ChatMessage(ChatRole.User, ContextSummarizer.Request))));
+            Is.EqualTo(before.Append(new ChatMessage(ChatRole.User, ContextSummarizer.Request))));
     }
 
     [TestCase("tool call")]
@@ -363,17 +368,17 @@ public class ContextSummarizerTests
             }));
             Assert.That(events.OfType<SummaryStartedEvent>().Count(), Is.EqualTo(2));
             Assert.That(_tool.Invocations, Is.Empty);
-            Assert.That(_llm.Requests[1].Messages, Is.EqualTo(WithRequest(HistoryCut.ShortForm(before[..8], Size))));
+            Assert.That(_llm.Requests[1].Messages, Is.EqualTo(WithRequest(HistoryCut.ShortForm(before, Size))));
             Assert.That(_llm.Requests[1].Messages[1].Content, Does.StartWith(HistoryCut.MissingRoundsLine));
             Assert.That(_llm.Requests[1].Tools, Is.Empty);
-            Assert.That(_llm.Requests[2].Messages, Is.EqualTo(HistoryCut.Replace(before, 8, "The summary", Facts, "go")));
+            Assert.That(_llm.Requests[2].Messages, Is.EqualTo(HistoryCut.Replace(before, "The summary", Facts, "go")));
         });
     }
 
     [Test]
-    public async Task PartToReplaceAboveTheShare_UsesTheShortFormAtOnce()
+    public async Task CountAboveTheShareForShortening_UsesTheShortFormAtOnce()
     {
-        // 800 tokens are replaced, as after a change to a server with a smaller context.
+        // 1,000 tokens, as after a change to a server with a smaller context.
         AddPairs(5);
         var before = _session.Messages.ToList();
         _llm.EnqueueText("The summary").EnqueueText("ok");
@@ -383,7 +388,7 @@ public class ContextSummarizerTests
         Assert.Multiple(() =>
         {
             Assert.That(events.OfType<SummaryStartedEvent>().Count(), Is.EqualTo(1));
-            Assert.That(_llm.Requests[0].Messages, Is.EqualTo(WithRequest(HistoryCut.ShortForm(before[..9], Size))));
+            Assert.That(_llm.Requests[0].Messages, Is.EqualTo(WithRequest(HistoryCut.ShortForm(before, Size))));
             Assert.That(_llm.Requests[0].Tools, Is.Empty);
         });
     }
@@ -486,14 +491,14 @@ public class ContextSummarizerTests
 
         Assert.That(events.Current, Is.EqualTo(new TurnCompleteEvent(TurnCompletionReason.AssistantReply)));
         Assert.That(_llm.Requests[1].Messages, Is.EqualTo(_llm.Requests[0].Messages));
-        Assert.That(_session.Messages, Is.EqualTo(HistoryCut.Replace(before, 8, "The summary", Facts, "go")
+        Assert.That(_session.Messages, Is.EqualTo(HistoryCut.Replace(before, "The summary", Facts, "go")
             .Append(Reply("hello"))));
     }
 
     // Summarizing now.
 
     [Test]
-    public async Task SummarizeNow_KeepsOnlyTheNewestRound_AlsoWithTheSwitchOff()
+    public async Task SummarizeNow_ReplacesEverything_AlsoWithTheSwitchOff()
     {
         _isOn = false;
         AddPairs(3);
@@ -506,18 +511,55 @@ public class ContextSummarizerTests
         {
             SummaryStartedEvent.Instance, new SummaryTokenEvent("The summary"), new SummaryCompleteEvent("The summary"),
         }));
-        Assert.That(_session.Messages, Is.EqualTo(HistoryCut.Replace(before, 6, "The summary", Facts, "go")));
+        Assert.That(_llm.Requests.Single().Messages, Is.EqualTo(WithRequest(before)));
+        Assert.That(_llm.Requests.Single().Tools, Is.EqualTo(_tools.Definitions));
+        Assert.That(_session.Messages, Is.EqualTo(HistoryCut.Replace(before, "The summary", Facts, "go")));
+    }
+
+    [Test]
+    public async Task SummarizeNow_AboveTheShareForShortening_UsesTheShortFormAtOnce()
+    {
+        AddPairs(5);
+        var before = _session.Messages.ToList();
+        _llm.EnqueueText("The summary");
+
+        await CollectAsync(_summarizer.SummarizeNowAsync(_session, _llm, _tools.Definitions));
+
+        Assert.That(_llm.Requests.Single().Messages, Is.EqualTo(WithRequest(HistoryCut.ShortForm(before, Size))));
+        Assert.That(_llm.Requests.Single().Tools, Is.Empty);
+    }
+
+    [Test]
+    public async Task SummarizeNow_WithoutASize_TriesTheFullFormFirst()
+    {
+        // Nothing says that the context is full, although the count stands in for the size.
+        _size = null;
+        AddPairs(5);
+        var before = _session.Messages.ToList();
+        _llm.EnqueueText("The summary");
+
+        await CollectAsync(_summarizer.SummarizeNowAsync(_session, _llm, _tools.Definitions));
+
+        Assert.That(_llm.Requests.Single().Messages, Is.EqualTo(WithRequest(before)));
+        Assert.That(_llm.Requests.Single().Tools, Is.EqualTo(_tools.Definitions));
     }
 
     [Test]
     public async Task SummarizeNow_WithTooLittle_DoesNothing()
     {
-        AddPairs(1);
+        _session.AppendUser("a");
 
         var events = await CollectAsync(_summarizer.SummarizeNowAsync(_session, _llm, _tools.Definitions));
 
         Assert.That(events, Is.Empty);
         Assert.That(_llm.Requests, Is.Empty);
+    }
+
+    /// <summary>Starts again with another system prompt.</summary>
+    private void UseSystemPrompt(string systemPrompt)
+    {
+        _session = new ChatSession(systemPrompt);
+        _loop = new AgentLoop(_session, _llm, _tools, Context, () => _maxRoundTrips, _pause, _summarizer);
     }
 
     private void AddPairs(int count)

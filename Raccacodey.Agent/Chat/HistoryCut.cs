@@ -3,9 +3,9 @@ using Raccacodey.Agent.Llm;
 namespace Raccacodey.Agent.Chat;
 
 /// <summary>
-/// The plain functions for putting a summary in place of the older messages of a chat: the rounds,
-/// what to keep, the new user message, the short form of the request for a summary, and shortening
-/// results of tools. They change no list, and return a new one instead.
+/// The plain functions for putting a summary in place of the messages of a chat: the rounds, the new user message,
+/// the short form of the request for a summary, and shortening results of tools. They change no list, and return a
+/// new one instead.
 /// </summary>
 /// <remarks>
 /// A <em>round</em> is a user message, or a reply of the model together with the results of its tool
@@ -14,10 +14,6 @@ namespace Raccacodey.Agent.Chat;
 /// </remarks>
 internal static class HistoryCut
 {
-    /// <summary>How much of the context the kept rounds can take up together, apart from the newest one,
-    /// which is always kept.</summary>
-    public const double KeptShare = 0.20;
-
     /// <summary>How much of the context the short form can take up.</summary>
     public const double ShortFormShare = 0.60;
 
@@ -49,73 +45,46 @@ internal static class HistoryCut
         return rounds;
     }
 
-    /// <summary>Where the messages that are kept begin: the newest round, and those before it as long
-    /// as all of them together are at most <see cref="KeptShare"/> of the context. Everything before
-    /// that, apart from the system message, is replaced. Null if that is fewer than two
-    /// messages.</summary>
-    /// <param name="onlyNewestRound">Keeps only the newest round, as when the user asks for a summary.</param>
-    public static int? FindFirstKept(IReadOnlyList<ChatMessage> messages, int contextSize, bool onlyNewestRound = false)
+    /// <summary>Whether there is enough to replace: at least two messages after the system message.</summary>
+    public static bool CanReplace(IReadOnlyList<ChatMessage> messages)
     {
         ArgumentNullException.ThrowIfNull(messages);
-
-        var rounds = FindRounds(messages);
-        if (rounds.Count == 0) return null;
-
-        var first = rounds.Count - 1;
-        var tokens = EstimateRound(messages, rounds, first);
-        while (!onlyNewestRound && first > 0)
-        {
-            var more = tokens + EstimateRound(messages, rounds, first - 1);
-            if (more > contextSize * KeptShare) break;
-            tokens = more;
-            first--;
-        }
-
-        var firstKept = rounds[first];
-        return firstKept - 1 >= 2 ? firstKept : null;
+        return messages.Count - 1 >= 2;
     }
 
-    /// <summary>What the model has after a summary: the system message, one user message with the
-    /// summary, and the messages from <paramref name="firstKept"/> on. If the first of those is a user
-    /// message, it is joined to the end of the new one, so that there are never two in a row.</summary>
+    /// <summary>Whether a message is the one that <see cref="Replace"/> made.</summary>
+    public static bool IsSummary(ChatMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        return message.Role == ChatRole.User && message.Content.StartsWith(SummaryHeading, StringComparison.Ordinal);
+    }
+
+    /// <summary>What the model has after a summary: the system message, and one user message with the summary, the
+    /// facts and the message of the turn. Nothing else is kept.</summary>
     /// <param name="facts">Lines that the app adds about what it knows itself. Can be empty.</param>
-    /// <param name="turnMessage">The message that the model is working on, which is added word for
-    /// word unless a kept user message ends with it. Null if there is none.</param>
+    /// <param name="turnMessage">The message that the model is working on, which is added word for word. Null if
+    /// there is none.</param>
     public static List<ChatMessage> Replace(
-        IReadOnlyList<ChatMessage> messages, int firstKept, string summary, IReadOnlyList<string> facts,
-        string? turnMessage)
+        IReadOnlyList<ChatMessage> messages, string summary, IReadOnlyList<string> facts, string? turnMessage)
     {
         ArgumentNullException.ThrowIfNull(messages);
         ArgumentNullException.ThrowIfNull(summary);
         ArgumentNullException.ThrowIfNull(facts);
-        ArgumentOutOfRangeException.ThrowIfLessThan(firstKept, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(firstKept, messages.Count);
+        ArgumentOutOfRangeException.ThrowIfZero(messages.Count);
 
-        var kept = messages.Skip(firstKept).ToList();
         var text = $"{SummaryHeading}\n\n{summary.Trim()}";
         if (facts.Count > 0)
             text += $"\n\n[Added by the app:\n{string.Join("\n", facts.Select(fact => $"- {fact}"))}]";
-        // The notes that came with a message are before it.
-        if (turnMessage is not null && !kept.Any(message =>
-                message.Role == ChatRole.User && message.Content.EndsWith(turnMessage, StringComparison.Ordinal)))
-            text += $"\n\n{TurnMessageHeading}\n\n{turnMessage}";
+        if (turnMessage is not null) text += $"\n\n{TurnMessageHeading}\n\n{turnMessage}";
 
-        IReadOnlyList<ChatImage>? images = null;
-        if (kept.Count > 0 && kept[0].Role == ChatRole.User)
-        {
-            text += $"\n\n{kept[0].Content}";
-            images = kept[0].Images;
-            kept.RemoveAt(0);
-        }
-
-        return [messages[0], new ChatMessage(ChatRole.User, text, Images: images), .. kept];
+        return [messages[0], new ChatMessage(ChatRole.User, text)];
     }
 
     /// <summary>The messages for the short form of the request for a summary: the results of tools
     /// shortened to <see cref="ShortenedResultChars"/>, and without the oldest rounds until the estimate
     /// is at most <see cref="ShortFormShare"/> of the context. The newest round is always there. If
     /// rounds are left out, <see cref="MissingRoundsLine"/> is at the start.</summary>
-    /// <param name="messages">The system message and the messages that are to be replaced.</param>
+    /// <param name="messages">The whole history, with the system message.</param>
     public static List<ChatMessage> ShortForm(IReadOnlyList<ChatMessage> messages, int contextSize)
     {
         ArgumentNullException.ThrowIfNull(messages);

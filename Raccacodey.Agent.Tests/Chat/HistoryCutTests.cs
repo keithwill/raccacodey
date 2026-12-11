@@ -5,7 +5,7 @@ namespace Raccacodey.Agent.Tests.Chat;
 
 public class HistoryCutTests
 {
-    // 400 characters are 100 tokens, so that a context of 1,000 keeps 200 of them.
+    // 400 characters are 100 tokens, so that the short form of a context of 1,000 has room for 600 of them.
     private const int Size = 1000;
     private static readonly string Hundred = new('x', 400);
 
@@ -31,84 +31,14 @@ public class HistoryCutTests
     }
 
     [Test]
-    public void FindFirstKept_KeepsRoundsUpToTheShareOfTheContext()
-    {
-        ChatMessage[] messages =
-        [
-            System, User(Hundred), Reply(Hundred), User(Hundred), Reply("", "c1"), Result("c1", Hundred), User(Hundred),
-        ];
-
-        // The newest user message and the reply with its result before it are 201 tokens, and 220 fit.
-        var firstKept = HistoryCut.FindFirstKept(messages, 1100);
-
-        Assert.That(firstKept, Is.EqualTo(4));
-        CheckCut(messages, firstKept!.Value);
-    }
-
-    [Test]
-    public void FindFirstKept_NeverSplitsAReplyFromItsResults()
-    {
-        ChatMessage[] messages =
-        [
-            System, User(Hundred), Reply(Hundred), User("go"),
-            Reply("", "c1", "c2", "c3"), Result("c1", Hundred), Result("c2"), Result("c3", Hundred),
-        ];
-
-        // The round is larger than the share, and is kept whole.
-        var firstKept = HistoryCut.FindFirstKept(messages, Size);
-
-        Assert.That(firstKept, Is.EqualTo(4));
-        CheckCut(messages, firstKept!.Value);
-    }
-
-    [Test]
-    public void FindFirstKept_KeepsANewestRoundThatIsLargerThanTheShare()
-    {
-        ChatMessage[] messages =
-        [
-            System, User("a"), Reply("b"), User("c"), Reply("", "c1"), Result("c1", Hundred + Hundred + Hundred),
-        ];
-
-        var firstKept = HistoryCut.FindFirstKept(messages, Size);
-
-        Assert.That(firstKept, Is.EqualTo(4));
-        CheckCut(messages, firstKept!.Value);
-    }
-
-    [Test]
-    public void FindFirstKept_CanKeepAUserMessageFirst()
-    {
-        ChatMessage[] messages = [System, Reply(Hundred), User(Hundred), Reply(Hundred), User("a"), Reply(Hundred)];
-
-        var firstKept = HistoryCut.FindFirstKept(messages, Size);
-
-        Assert.That(firstKept, Is.EqualTo(4));
-        CheckCut(messages, firstKept!.Value);
-    }
-
-    [Test]
-    public void FindFirstKept_WithOnlyTheNewestRound_KeepsNothingElse()
-    {
-        ChatMessage[] messages = [System, User("a"), Reply("b"), User("c"), Reply("d", "c1"), Result("c1")];
-
-        var firstKept = HistoryCut.FindFirstKept(messages, Size, onlyNewestRound: true);
-
-        Assert.That(firstKept, Is.EqualTo(4));
-        CheckCut(messages, firstKept!.Value);
-    }
-
-    [Test]
-    public void FindFirstKept_IsNullWithFewerThanTwoMessagesToReplace()
+    public void CanReplace_NeedsTwoMessagesAfterTheSystemMessage()
     {
         Assert.Multiple(() =>
         {
-            Assert.That(HistoryCut.FindFirstKept([System], Size), Is.Null);
-            Assert.That(HistoryCut.FindFirstKept([System, User("a")], Size), Is.Null);
-            Assert.That(HistoryCut.FindFirstKept([System, User(Hundred), Reply(Hundred + Hundred)], Size), Is.Null);
-            Assert.That(HistoryCut.FindFirstKept([System, User("a"), Reply("b"), User("c")], Size), Is.Null);
-            Assert.That(
-                HistoryCut.FindFirstKept([System, User("a"), Reply("b"), User("c")], Size, onlyNewestRound: true),
-                Is.EqualTo(3));
+            Assert.That(HistoryCut.CanReplace([System]), Is.False);
+            Assert.That(HistoryCut.CanReplace([System, User("a")]), Is.False);
+            Assert.That(HistoryCut.CanReplace([System, User("a"), Reply("b")]), Is.True);
+            Assert.That(HistoryCut.CanReplace([System, Reply("", "c1"), Result("c1")]), Is.True);
         });
     }
 
@@ -118,22 +48,26 @@ public class HistoryCutTests
         ChatMessage[] messages = [System, User("fix it"), Reply("", "c1"), Result("c1"), Reply("", "c2"), Result("c2")];
 
         var replaced = HistoryCut.Replace(
-            messages, 4, "  It was broken.\n", ["You can write in: C:/Work", "Files changed so far: a.cs"], "fix it");
+            messages, "  It was broken.\n", ["You can write in: C:/Work", "Files changed so far: a.cs"], "fix it");
 
-        Assert.That(replaced[1], Is.EqualTo(new ChatMessage(ChatRole.User, """
-            [Summary of this chat so far. The messages themselves are no longer here.]
+        Assert.That(replaced, Is.EqualTo(new[]
+        {
+            System,
+            new ChatMessage(ChatRole.User, """
+                [Summary of this chat so far. The messages themselves are no longer here.]
 
-            It was broken.
+                It was broken.
 
-            [Added by the app:
-            - You can write in: C:/Work
-            - Files changed so far: a.cs]
+                [Added by the app:
+                - You can write in: C:/Work
+                - Files changed so far: a.cs]
 
-            [The message you are working on, word for word:]
+                [The message you are working on, word for word:]
 
-            fix it
-            """.ReplaceLineEndings("\n"))));
-        Assert.That(replaced.Skip(2), Is.EqualTo(messages.Skip(4)));
+                fix it
+                """.ReplaceLineEndings("\n")),
+        }));
+        Assert.That(HistoryCut.IsSummary(replaced[1]), Is.True);
         CheckReplaced(messages, replaced);
     }
 
@@ -142,67 +76,55 @@ public class HistoryCutTests
     {
         ChatMessage[] messages = [System, User("a"), Reply("b"), User("c"), Reply("d")];
 
-        var replaced = HistoryCut.Replace(messages, 4, "S", [], null);
+        var replaced = HistoryCut.Replace(messages, "S", [], null);
 
+        Assert.That(replaced, Has.Count.EqualTo(2));
         Assert.That(replaced[1].Content, Is.EqualTo($"{HistoryCut.SummaryHeading}\n\nS"));
         CheckReplaced(messages, replaced);
     }
 
     [Test]
-    public void Replace_LeavesOutTheMessageOfTheTurnWhenItIsKept()
-    {
-        ChatMessage[] messages =
-        [
-            System, User("a"), Reply("b"), User("[Note: Commands now run in bash.]\n\nfix it"), Reply("", "c1"), Result("c1"),
-        ];
-
-        var replaced = HistoryCut.Replace(messages, 3, "S", [], "fix it");
-
-        Assert.That(replaced[1].Content, Does.Not.Contain(HistoryCut.TurnMessageHeading));
-        Assert.That(replaced[1].Content, Does.EndWith("\n\n[Note: Commands now run in bash.]\n\nfix it"));
-        CheckReplaced(messages, replaced);
-    }
-
-    [Test]
-    public void Replace_JoinsAKeptUserMessageToTheSummary()
+    public void Replace_KeepsTheMessageOfTheTurnAlsoWhenItIsTheNewest()
     {
         var image = new ChatImage("image/png", "QUJD");
         ChatMessage[] messages =
         [
-            System, User("a"), Reply("b"), new(ChatRole.User, "fix it", Images: [image]), Reply("", "c1"), Result("c1"),
+            System, User("a"), Reply("b"), new(ChatRole.User, "[Note: Commands now run in bash.]\n\nfix it", Images: [image]),
         ];
 
-        var replaced = HistoryCut.Replace(messages, 3, "S", [], "fix it");
+        var replaced = HistoryCut.Replace(messages, "S", [], "fix it");
 
-        Assert.That(replaced[1].Content, Is.EqualTo($"{HistoryCut.SummaryHeading}\n\nS\n\nfix it"));
-        Assert.That(replaced[1].Images, Is.EqualTo(new[] { image }));
-        Assert.That(replaced.Skip(2), Is.EqualTo(messages.Skip(4)));
+        // The notes were for that request, and the image can't be kept without the message it came with.
+        Assert.That(replaced[1], Is.EqualTo(new ChatMessage(
+            ChatRole.User, $"{HistoryCut.SummaryHeading}\n\nS\n\n{HistoryCut.TurnMessageHeading}\n\nfix it")));
         CheckReplaced(messages, replaced);
     }
 
     [Test]
     public void Replace_ASecondTime_ReplacesTheFirstSummary()
     {
-        ChatMessage[] start =
-        [
-            System, User("fix it"), Reply("", "c1"), Result("c1", Hundred), Reply("", "c2"), Result("c2", Hundred),
-            Reply("", "c3"), Result("c3", Hundred),
-        ];
-        var first = HistoryCut.Replace(start, HistoryCut.FindFirstKept(start, Size)!.Value, "One", [], "fix it");
+        ChatMessage[] start = [System, User("fix it"), Reply("", "c1"), Result("c1", Hundred)];
+        var first = HistoryCut.Replace(start, "One", [], "fix it");
         CheckReplaced(start, first);
-        List<ChatMessage> messages =
-        [
-            .. first, Reply("", "c4"), Result("c4", Hundred), Reply("", "c5"), Result("c5", Hundred),
-        ];
+        List<ChatMessage> messages = [.. first, Reply("", "c2"), Result("c2", Hundred)];
 
-        var firstKept = HistoryCut.FindFirstKept(messages, Size)!.Value;
-        CheckCut(messages, firstKept);
-        var second = HistoryCut.Replace(messages, firstKept, "Two", ["Files changed so far: b.cs"], "fix it");
+        var second = HistoryCut.Replace(messages, "Two", ["Files changed so far: b.cs"], "fix it");
 
+        Assert.That(second, Has.Count.EqualTo(2));
         Assert.That(second[1].Content, Does.Not.Contain("One"));
         Assert.That(second[1].Content, Does.EndWith($"{HistoryCut.TurnMessageHeading}\n\nfix it"));
-        Assert.That(second.Count(message => message.Content.Contains(HistoryCut.SummaryHeading)), Is.EqualTo(1));
         CheckReplaced(messages, second);
+    }
+
+    [Test]
+    public void IsSummary_OnlyForTheUserMessageOfASummary()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(HistoryCut.IsSummary(User($"{HistoryCut.SummaryHeading}\n\nS")), Is.True);
+            Assert.That(HistoryCut.IsSummary(User($"a\n{HistoryCut.SummaryHeading}")), Is.False);
+            Assert.That(HistoryCut.IsSummary(Reply(HistoryCut.SummaryHeading)), Is.False);
+        });
     }
 
     [Test]
@@ -339,13 +261,6 @@ public class HistoryCutTests
         var shortForm = HistoryCut.ShortForm(messages, Size);
 
         Assert.That(shortForm[2].Content, Does.StartWith(new string('x', 1999) + "\n"));
-    }
-
-    /// <summary>Replaces everything before <paramref name="firstKept"/>, and checks what is left.</summary>
-    private static void CheckCut(IReadOnlyList<ChatMessage> messages, int firstKept)
-    {
-        Assert.That(HistoryCut.FindRounds(messages), Does.Contain(firstKept));
-        CheckReplaced(messages, HistoryCut.Replace(messages, firstKept, "summary", ["fact"], "message"));
     }
 
     private static void CheckReplaced(IReadOnlyList<ChatMessage> before, IReadOnlyList<ChatMessage> after)

@@ -80,7 +80,10 @@ public class ChatSummaryFactsTests
         Assert.That(summary.Messages.Select(message => message.Content), Has.None.Contains("[Note:"));
         _chats.Llm.EnqueueText("ok").EnqueueText("ok");
         await _chat.SendAsync("next");
-        Assert.That(_chats.Llm.Requests[^1].Messages[^1].Content, Does.StartWith("[Note: ").And.EndWith("]\n\nnext"));
+        // Joined to the summary, which is the only message before it.
+        Assert.That(_chats.Llm.Requests[^1].Messages, Has.Count.EqualTo(2));
+        Assert.That(_chats.Llm.Requests[^1].Messages[^1].Content,
+            Does.StartWith(HistoryCut.SummaryHeading).And.Contains("]\n\n[Note: ").And.EndWith("]\n\nnext"));
         await _chat.SendAsync("more");
         Assert.That(_chats.Llm.Requests[^1].Messages[^1].Content, Is.EqualTo("more"));
     }

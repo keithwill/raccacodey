@@ -174,24 +174,23 @@ next message tells the model that it was stopped and which files it had changed.
 ## Long chats
 
 When a chat has filled about three quarters of the model's context, the model writes a summary
-of the older messages and goes on from there. This can happen in the middle of a turn, and in
-a [subagent](#subagents) too. A card "The chat was summarized" shows where it happened. It stays
+of it and goes on from there. This can happen in the middle of a turn, and in a
+[subagent](#subagents) too. A card "The chat was summarized" shows where it happened. It stays
 closed, and has the summary when you open it.
 
-**The model only has the summary in place of the older messages.** It keeps its instructions,
-the newest messages, and the message it is working on, word for word. The app adds the folders,
-the shell, the background processes that are running and the files changed so far, so these
-don't depend on the summary. You still see the whole chat, but the model can't look up what was
-replaced. If something from before matters, say it again.
+**The model only has the summary in place of the messages.** It keeps its instructions, and the
+message it is working on, word for word. In the middle of a task, it reads again what it needs.
+The app adds the folders, the shell, the background processes that are running and the files
+changed so far, so these don't depend on the summary. You still see the whole chat, but the
+model can't look up what was replaced. If something from before matters, say it again.
 
 If a summary fails, the model is asked once more for a shorter one. If that fails too, the turn
 ends with an error, and Try again tries it again. The chat stays as it was until a summary has
 worked.
 
-**The button** beside the context display, below the message box, summarizes the chat now,
-while it isn't running. It keeps only the newest messages, so it is meant for after a task,
-before you start another one. Stop ends it, and the chat stays as it was. An error is shown at
-the bottom of the window.
+**The button** beside the context display, below the message box, summarizes the chat now, while
+it isn't running, in the same way. It is meant for after a task, before you start another one.
+Stop ends it, and the chat stays as it was. An error is shown at the bottom of the window.
 
 **Summarizing can be turned off** in the [settings](#settings). A chat that fills the context
 then ends with the server's error, which says to use the button or start a new chat. The button

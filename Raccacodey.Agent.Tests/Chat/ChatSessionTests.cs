@@ -39,6 +39,28 @@ public class ChatSessionTests
     }
 
     [Test]
+    public void AppendUser_AfterOnlyASummary_JoinsTheMessageToIt()
+    {
+        var session = new ChatSession("sys");
+        session.AppendUser("hello");
+        session.AppendAssistant("hi", []);
+        session.ReplaceMessages(HistoryCut.Replace(session.Messages, "S", [], null));
+        var image = new ChatImage("image/png", "QUJD");
+
+        session.AppendUser("again", [image]);
+        session.AppendAssistant("ok", []);
+        session.AppendUser("more");
+
+        Assert.That(session.Messages.Skip(1).Select(message => (message.Role, message.Content)), Is.EqualTo(new[]
+        {
+            (ChatRole.User, $"{HistoryCut.SummaryHeading}\n\nS\n\nagain"),
+            (ChatRole.Assistant, "ok"),
+            (ChatRole.User, "more"),
+        }));
+        Assert.That(session.Messages[1].Images, Is.EqualTo(new[] { image }));
+    }
+
+    [Test]
     public void AppendUser_KeepsImages()
     {
         var session = new ChatSession("sys");

@@ -285,7 +285,7 @@ public sealed class LiveChat
     }
 
     /// <summary>
-    /// Has the model summarize the chat now, as the user asked, and keeps only the newest round. Also works while
+    /// Has the model summarize the chat now, as the user asked, in the same way as in a turn. Also works while
     /// summarizing is off. The summary goes at the end of the last turn, whose status doesn't change. The chat counts
     /// as running meanwhile, and <see cref="Stop"/> ends it, with the messages as they were. Does nothing unless
     /// <see cref="CanSummarize"/>.
@@ -918,9 +918,13 @@ public sealed class LiveChat
     /// <summary>The summarizer of the main model. Its message of the turn is that of the last turn.</summary>
     private ContextSummarizer CreateSummarizer() => new(
         () => MaxContextTokens, IsSummarizingOn,
+        // A turn that has ended, and can't go on, isn't worked on any more, and the next message follows the summary.
         () =>
         {
-            lock (_gate) return _turns.LastOrDefault()?.UserMessage;
+            lock (_gate)
+                return _turns.LastOrDefault() is { } turn && (turn.Status == TurnStatus.Running || turn.CanContinue)
+                    ? turn.UserMessage
+                    : null;
         },
         () =>
         {
@@ -1253,8 +1257,7 @@ public sealed class LiveChat
     // Needs _gate.
     private bool CanSummarizeNow() =>
         !_isRunning && !_isClosed && _turns.Count > 0 && _session is not null
-        // The size doesn't matter for the newest round alone.
-        && HistoryCut.FindFirstKept(_session.Messages, contextSize: 0, onlyNewestRound: true) is not null;
+        && HistoryCut.CanReplace(_session.Messages);
 
     // Needs _gate.
     private ChatTurn? GetTurnToContinue() =>

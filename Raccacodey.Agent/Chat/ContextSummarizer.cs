@@ -4,28 +4,30 @@ using Raccacodey.Agent.Llm;
 namespace Raccacodey.Agent.Chat;
 
 /// <summary>
-/// Makes room in the model's context before a request of an <see cref="AgentLoop"/>: the model summarizes the older
-/// messages, which the summary then replaces, and the newest results of tools are shortened if that isn't enough.
+/// Makes room in the model's context before a request of an <see cref="AgentLoop"/>: the model summarizes the whole
+/// chat, which the summary then replaces, and the newest results of tools are shortened if no summary is made.
 /// Keep one for a chat, because it remembers the size of the last request that worked.
 /// </summary>
 /// <remarks>
-/// Before a request, it summarizes when the count is above <see cref="StartShare"/> of the size and the part to
-/// replace is at least <see cref="GainShare"/> of it, and then shortens results while the count is above
-/// <see cref="ShortenShare"/>. When the context turned out to be full, it does both without those conditions. The
-/// summary is asked for in the chat itself, with the same tools, and once more in the short form of
-/// <see cref="HistoryCut.ShortForm"/> if that fails. The history only changes once a summary has worked. None of
-/// this happens while the switch is off.
+/// Before a request, it summarizes when the count is above <see cref="StartShare"/> of the size and the messages
+/// after the system prompt are at least <see cref="GainShare"/> of it, and then shortens results while the count is
+/// above <see cref="ShortenShare"/>. When the context turned out to be full, it does both without those conditions.
+/// The summary is asked for at the end of the whole history, with the same tools, so that the server can take nearly
+/// all of the request from its cache. If that fails, or the count is already above <see cref="ShortenShare"/>, it is
+/// asked for in the short form of <see cref="HistoryCut.ShortForm"/>. The history only changes once a summary has
+/// worked. None of this happens while the switch is off.
 /// </remarks>
 public sealed class ContextSummarizer
 {
     /// <summary>How full the context is before a summary.</summary>
     public const double StartShare = 0.75;
 
-    /// <summary>How full the context still is after a summary, before the newest results are shortened.</summary>
+    /// <summary>How full the context is before the newest results are shortened, and before a summary is asked for in
+    /// the short form at once.</summary>
     public const double ShortenShare = 0.90;
 
-    /// <summary>How much of the context a summary has to replace at least. Otherwise a long system prompt in a
-    /// small context would start one before every request.</summary>
+    /// <summary>How much of the context the messages after the system prompt have to be at least, for a summary.
+    /// Otherwise a long system prompt in a small context would start one before every request.</summary>
     public const double GainShare = 0.15;
 
     /// <summary>How much of the context a reply that was cut off with <c>length</c> has used, together with its
@@ -33,12 +35,12 @@ public sealed class ContextSummarizer
     public const double FullShare = 0.95;
 
     public const string Request =
-        "Stop here, and don't use any tools. This chat has become too long, so the messages above will be replaced "
-        + "by a summary that you write now. You go on with your work from that summary. Write down: what the user "
-        + "wants, with every wish and limit they gave; what was decided and why; what is done, and what you found "
-        + "out, with the exact names, paths and commands that matter; errors, and how they were solved; what is left "
-        + "to do, and the next step. Leave out the content of files, because you can read them again. Use at most "
-        + "500 words. Write only the summary.";
+        "Stop here, and don't use any tools. Don't answer or carry out anything from the messages above. This "
+        + "chat has become too long, so the messages above will be replaced by a summary that you write now. You go "
+        + "on with your work from that summary. Write down: what the user wants, with every wish and limit they "
+        + "gave; what was decided and why; what is done, and what you found out, with the exact names, paths and "
+        + "commands that matter; errors, and how they were solved; what is left to do, and the next step. Leave out "
+        + "the content of files, because you can read them again. Use at most 500 words. Write only the summary.";
 
     private readonly Func<int?> _getContextSize;
     private readonly Func<bool> _isOn;
@@ -68,8 +70,8 @@ public sealed class ContextSummarizer
 
     internal bool IsOn => _isOn();
 
-    /// <summary>Summarizes now, as the user asked, and keeps only the newest round, because the user has usually
-    /// finished something. Also works with the switch off. Does nothing if there is too little to replace.</summary>
+    /// <summary>Summarizes now, as the user asked. Also works with the switch off. Does nothing if there is too little
+    /// to replace.</summary>
     /// <remarks>Stop throws <see cref="OperationCanceledException"/>, and the history stays as it was. A failure
     /// throws <see cref="SummaryFailedException"/>, or what went wrong with the request.</remarks>
     public async IAsyncEnumerable<ChatStreamEvent> SummarizeNowAsync(
@@ -81,11 +83,14 @@ public sealed class ContextSummarizer
         ArgumentNullException.ThrowIfNull(tools);
 
         session.CloseOpenToolCalls();
-        var size = GetSizeForFullContext(session.CountInputTokens(tools));
-        if (HistoryCut.FindFirstKept(session.Messages, size, onlyNewestRound: true) is not { } firstKept) yield break;
+        if (!HistoryCut.CanReplace(session.Messages)) yield break;
+        var tokens = session.CountInputTokens(tools);
+        var size = GetSizeForFullContext(tokens);
+        // Nothing says that the context is full, so the full form is tried first while the size isn't known.
+        var isShort = _getContextSize() is not null && tokens > size * ShortenShare;
 
         await foreach (var ev in SummarizeAsync(
-                           session, client, tools, firstKept, size, CancellationToken.None, cancellationToken)
+                           session, client, tools, size, isShort, CancellationToken.None, cancellationToken)
                            .ConfigureAwait(false))
             yield return ev;
     }
@@ -118,11 +123,12 @@ public sealed class ContextSummarizer
         else if (_getContextSize() is { } known && tokens > known * StartShare) size = known;
         else yield break;
 
-        if (HistoryCut.FindFirstKept(session.Messages, size) is { } firstKept
-            && (isFull || ChatSession.EstimateTokens(session.Messages.Take(firstKept).Skip(1)) >= size * GainShare))
+        if (HistoryCut.CanReplace(session.Messages)
+            && (isFull || ChatSession.EstimateTokens(session.Messages.Skip(1)) >= size * GainShare))
         {
             ChatStreamEvent? last = null;
-            await foreach (var ev in SummarizeAsync(session, client, tools, firstKept, size, paused, cancellationToken)
+            await foreach (var ev in SummarizeAsync(
+                               session, client, tools, size, tokens > size * ShortenShare, paused, cancellationToken)
                                .ConfigureAwait(false))
                 yield return last = ev;
             if (last is SummaryDroppedEvent) yield break;
@@ -140,18 +146,17 @@ public sealed class ContextSummarizer
     /// <summary>The size, or else the count of the last request that worked, or else that of this one.</summary>
     private int GetSizeForFullContext(int tokens) => _getContextSize() ?? _lastWorkingTokens ?? tokens;
 
-    /// <summary>Asks for the summary, once more in the short form if that fails, and puts it in place of the messages
-    /// before <paramref name="firstKept"/>.</summary>
+    /// <summary>Asks for the summary, once more in the short form if that fails, and puts it in place of all messages
+    /// but the system prompt.</summary>
+    /// <param name="isShort">Asks for the short form at once, because the full form would hardly fit.</param>
     private async IAsyncEnumerable<ChatStreamEvent> SummarizeAsync(
-        ChatSession session, IChatCompletionClient client, IReadOnlyList<ChatTool> tools, int firstKept, int size,
+        ChatSession session, IChatCompletionClient client, IReadOnlyList<ChatTool> tools, int size, bool isShort,
         CancellationToken paused, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        List<ChatMessage> replaced = [.. session.Messages.Take(firstKept)];
-        // As after a change to a server with a smaller context, which the full form wouldn't fit in.
-        var isShort = ChatSession.EstimateTokens(replaced.Skip(1)) > size * StartShare;
+        List<ChatMessage> history = [.. session.Messages];
         while (true)
         {
-            var messages = WithRequest(isShort ? HistoryCut.ShortForm(replaced, size) : replaced);
+            var messages = WithRequest(isShort ? HistoryCut.ShortForm(history, size) : history);
             IReadOnlyList<ChatTool> requestTools = isShort ? [] : tools;
             yield return SummaryStartedEvent.Instance;
 
@@ -209,7 +214,7 @@ public sealed class ContextSummarizer
             if (reason is null)
             {
                 session.ReplaceMessages(
-                    HistoryCut.Replace(session.Messages, firstKept, done!.Content, _getFacts(), _getTurnMessage()));
+                    HistoryCut.Replace(session.Messages, done!.Content, _getFacts(), _getTurnMessage()));
                 yield return new SummaryCompleteEvent(done.Content.Trim());
                 yield break;
             }

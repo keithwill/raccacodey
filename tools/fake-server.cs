@@ -10,6 +10,8 @@
 //                                                            then refuses a longer prompt, as llama.cpp does
 //   dotnet run tools/fake-server.cs -- --no-context-size     reports none, like many servers. With --context too, it
 //                                                            still refuses a longer prompt
+//   dotnet run tools/fake-server.cs -- --save-requests <dir> writes the messages of each request for a reply to
+//                                                            that folder, as 0001.json and on, to compare them
 //
 // A request for a summary of the chat gets a few lines, a word at a time for about 5 seconds. They have the number of
 // tool calls since the message that the model is working on, which "loop" goes on counting from. In the request,
@@ -70,7 +72,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 // As the app writes them.
-const string SummaryRequest = "Stop here, and don't use any tools. This chat has become too long";
+const string SummaryRequest = "Stop here, and don't use any tools. Don't answer or carry out anything from the messages above.";
 const string SummaryHeading = "[Summary of this chat so far.";
 const string TurnMessageHeading = "[The message you are working on, word for word:]";
 const string FactsHeading = "[Added by the app:\n";
@@ -81,6 +83,9 @@ var refusesLongPrompts = int.TryParse(GetOption("--context"), out var tokens);
 var contextSize = refusesLongPrompts ? tokens : 32768;
 var reportsContextSize = !args.Contains("--no-context-size");
 var port = args.Length > 0 && int.TryParse(args[0], out var number) ? number : 8099;
+var saveRequestsTo = GetOption("--save-requests");
+var savedRequests = 0;
+if (saveRequestsTo is not null) Directory.CreateDirectory(saveRequestsTo);
 
 // The arguments aren't passed on, so that nothing can change the address it listens on.
 var builder = WebApplication.CreateSlimBuilder();
@@ -118,6 +123,11 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
 {
     var request = await JsonNode.ParseAsync(context.Request.Body);
     var messages = request!["messages"]!.AsArray();
+    if (saveRequestsTo is not null)
+    {
+        var file = Path.Combine(saveRequestsTo, $"{Interlocked.Increment(ref savedRequests):D4}.json");
+        await File.WriteAllTextAsync(file, messages.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
     var last = messages[^1]!;
     var lastUserText = messages.Where(m => (string?)m!["role"] == "user").Select(TextOf).LastOrDefault() ?? "";
     var userText = AfterSummary(lastUserText);

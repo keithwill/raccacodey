@@ -12,9 +12,8 @@ namespace Raccacodey.Agent.IntegrationTests.Sessions;
 /// <summary>A chat that is summarized by itself, or with the button, and what it keeps of that.</summary>
 public class ChatSummaryTests
 {
-    // A context of 4,000 starts a summary above 3,000 tokens, and the short form is used at once if the part to
-    // replace is above that. Big is 2,900 tokens, at four characters each, so that it is only above 3,000 together
-    // with the system prompt.
+    // A context of 4,000 starts a summary above 3,000 tokens, and the short form is used at once above 3,600. Big is
+    // 2,900 tokens, at four characters each, so that it is only above 3,000 together with the system prompt.
     private const int Size = 4000;
     private static readonly string Big = new('x', 11_600);
 
@@ -49,14 +48,17 @@ public class ChatSummaryTests
         {
             Assert.That(Describe(_chat.Turns[1]), Is.EqualTo(new[] { "summary: The summary", "text: hello" }));
             Assert.That(_chat.Turns[1].Status, Is.EqualTo(TurnStatus.Completed));
+            // The request before it, and the new message with the text joined to it.
+            Assert.That(summary.Messages.Take(2), Is.EqualTo(_chats.Llm.Requests[0].Messages));
             Assert.That(Describe(summary)[1..^1], Is.EqualTo(new[] { "User: one", $"Assistant: {Big}" }));
-            Assert.That(summary.Messages[^1].Content, Is.EqualTo(ContextSummarizer.Request));
+            Assert.That(summary.Messages[^1].Content, Is.EqualTo($"two\n\n{ContextSummarizer.Request}"));
+            Assert.That(summary.Tools, Is.Not.Empty);
             Assert.That(after, Has.Count.EqualTo(2));
-            // The message of the turn is the one that is kept, so it is only there once.
             Assert.That(after[1].Content, Is.EqualTo(
                 $"{HistoryCut.SummaryHeading}\n\nThe summary\n\n[Added by the app:\n"
                 + $"- You can write in: {Slashes(_chat.ScratchFolder)}\n"
-                + $"- Commands run in: {_chats.Shells.Resolve(null).Name}]\n\ntwo"));
+                + $"- Commands run in: {_chats.Shells.Resolve(null).Name}]\n\n"
+                + $"{HistoryCut.TurnMessageHeading}\n\ntwo"));
             Assert.That(_chat.ContextTokens, Is.LessThan(before / 2));
         });
     }
@@ -82,21 +84,22 @@ public class ChatSummaryTests
             if (isSummarized != (summaries == 1)) violations.Add($"{summaries} summaries, summarized: {isSummarized}");
         };
         ScriptBigCall();
-        _chats.Llm.EnqueueToolCall("c2", "read_file", "{}").EnqueueText("The summary").EnqueueText("done");
+        _chats.Llm.EnqueueText("The summary").EnqueueToolCall("c2", "read_file", "{}").EnqueueText("done");
 
         await _chat.SendAsync("go");
 
-        var after = _chats.Llm.Requests[3].Messages;
+        var after = _chats.Llm.Requests[2].Messages;
         Assert.Multiple(() =>
         {
             Assert.That(Describe(_chat.Turns[0]), Is.EqualTo(new[]
             {
-                $"text: {Big}", "read_file Succeeded: read_file ok", "read_file Succeeded: read_file ok",
-                "summary: The summary", "text: done",
+                $"text: {Big}", "read_file Succeeded: read_file ok", "summary: The summary",
+                "read_file Succeeded: read_file ok", "text: done",
             }));
-            // Joined to the result before the kept round.
-            Assert.That(_chats.Llm.Requests[2].Messages[^1].Content,
+            // Joined to the newest result.
+            Assert.That(_chats.Llm.Requests[1].Messages[^1].Content,
                 Is.EqualTo($"read_file ok\n\n{ContextSummarizer.Request}"));
+            Assert.That(after, Has.Count.EqualTo(2));
             Assert.That(after[1].Content, Does.EndWith($"]\n\n{HistoryCut.TurnMessageHeading}\n\ngo"));
             Assert.That(Describe(_chats.Llm.Requests[3])[2..],
                 Is.EqualTo(new[] { "Assistant: ", "Tool: read_file ok" }));
@@ -166,7 +169,7 @@ public class ChatSummaryTests
     {
         _chats.Settings = _chats.Settings with { MaxRoundTrips = 3 };
         ScriptBigCall();
-        _chats.Llm.EnqueueToolCall("c2", "read_file", "{}").EnqueueText("The summary")
+        _chats.Llm.EnqueueText("The summary").EnqueueToolCall("c2", "read_file", "{}")
             .EnqueueToolCall("c3", "read_file", "{}").EnqueueText("done");
 
         await _chat.SendAsync("go");
@@ -211,7 +214,7 @@ public class ChatSummaryTests
         Assert.That(_chat.CanSummarize, Is.False, "Before the first message");
         _chats.Llm.EnqueueText("a");
         await _chat.SendAsync("one");
-        Assert.That(_chat.CanSummarize, Is.False, "Only the newest round would be kept");
+        Assert.That(_chat.CanSummarize, Is.True, "After the first reply");
         Task sending;
         switch (status)
         {
@@ -268,8 +271,10 @@ public class ChatSummaryTests
             Assert.That(request[^1].Content, Does.EndWith(ContextSummarizer.Request));
             Assert.That(request[1].Content, Is.EqualTo("one"));
             Assert.That(messages[1].Content, Does.StartWith(HistoryCut.SummaryHeading));
-            Assert.That(messages[1].Content.Contains($"{HistoryCut.TurnMessageHeading}\n\ntwo"),
-                Is.EqualTo(status != TurnStatus.Failed));
+            Assert.That(messages, Has.Count.EqualTo(2));
+            // Only a turn that can go on is still worked on.
+            Assert.That(messages[1].Content.EndsWith($"{HistoryCut.TurnMessageHeading}\n\ntwo", StringComparison.Ordinal),
+                Is.EqualTo(canContinue));
             Assert.That(_chats.Store.ReadChat(_chat.Id).Turns[1].Items[^1], Is.EqualTo(new SavedSummary("The summary")));
         });
 
@@ -281,8 +286,17 @@ public class ChatSummaryTests
         }
         _chats.Llm.EnqueueText("ok");
         await _chat.SendAsync("next");
-        Assert.That(_chats.Llm.Requests[^1].Messages[1].Content, Is.EqualTo(messages[1].Content));
-        Assert.That(_chats.Llm.Requests[^1].Messages[^1].Content, Is.EqualTo("next"));
+        if (canContinue)
+        {
+            Assert.That(_chats.Llm.Requests[^1].Messages[1].Content, Is.EqualTo(messages[1].Content));
+            Assert.That(_chats.Llm.Requests[^1].Messages[^1].Content, Is.EqualTo("next"));
+        }
+        else
+        {
+            // Joined to the summary, so that there are never two user messages in a row.
+            Assert.That(Describe(_chats.Llm.Requests[^1])[1..],
+                Is.EqualTo(new[] { $"User: {messages[1].Content}\n\nnext" }));
+        }
         Assert.That(_chat.Turns[^1].Status, Is.EqualTo(TurnStatus.Completed));
     }
 
@@ -378,7 +392,10 @@ public class ChatSummaryTests
         Assert.That(await loaded.SummarizeAsync(), Is.Null);
         await loaded.SendAsync("three");
 
-        Assert.That(Describe(_chats.Llm.Requests[^1])[2..], Is.EqualTo(new[] { "Assistant: b", "User: three" }));
+        var request = _chats.Llm.Requests[^1].Messages;
+        Assert.That(request, Has.Count.EqualTo(2));
+        Assert.That(request[1].Content, Does.StartWith(HistoryCut.SummaryHeading).And.EndWith("]\n\nthree"));
+        Assert.That(request[1].Content, Does.Not.Contain(HistoryCut.TurnMessageHeading));
         Assert.That(Describe(loaded.Turns[1]), Is.EqualTo(new[] { "text: b", "summary: The summary" }));
     }
 

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
@@ -10,9 +11,11 @@ namespace Raccacodey.Agent.IntegrationTests.Subagents;
 /// <summary>Subagents that are summarized, and the main model while one is paused.</summary>
 public class SubagentSummaryTests : SubagentTests
 {
-    // As in ChatSummaryTests: a summary starts above 3,000 tokens, and Big is 2,900.
+    // As in ChatSummaryTests: a summary starts above 3,000 tokens, the short form is used at once above 3,600, and Big
+    // is 2,900. The tools of a subagent are about 1,200 tokens, so its Big is 2,000.
     private const int Size = 4000;
     private static readonly string Big = new('x', 11_600);
+    private static readonly string SubBig = new('x', 8_000);
 
     private const string PausedFact =
         "- A subagent is paused. It goes on by itself once you have finished your reply. Use stop_subagent if the user "
@@ -25,23 +28,28 @@ public class SubagentSummaryTests : SubagentTests
     [Test]
     public async Task Summary_KeepsTheTask_AndTheReminderStillWorks()
     {
-        ScriptBigCall(Sub);
-        Sub.EnqueueToolCall("s2", "read_file", "{}").EnqueueText("The summary").EnqueueText("Done.");
+        ScriptBigCall();
+        Sub.EnqueueText("The summary").EnqueueToolCall("s2", "read_file", "{}").EnqueueText("Done.");
         CallResult();
 
         await RunAsync();
 
-        var after = Sub.Requests[3].Messages;
+        var after = Sub.Requests[2].Messages;
         Assert.Multiple(() =>
         {
-            Assert.That(Sub.Requests[2].Messages[^1].Content, Does.EndWith(ContextSummarizer.Request));
+            // The request before it, with the reply and the result after it.
+            Assert.That(Sub.Requests[1].Messages.Take(Sub.Requests[0].Messages.Count),
+                Is.EqualTo(Sub.Requests[0].Messages));
+            Assert.That(Sub.Requests[1].Messages[^1].Content, Does.EndWith(ContextSummarizer.Request));
+            Assert.That(Sub.Requests[1].Tools, Is.Not.Empty);
+            Assert.That(after, Has.Count.EqualTo(2));
             Assert.That(after[1].Content, Does.StartWith(HistoryCut.SummaryHeading)
                 .And.EndWith($"]\n\n{HistoryCut.TurnMessageHeading}\n\n{Prompt}"));
             Assert.That(after[1].Content, Does.Not.Contain("subagent is paused"));
             Assert.That(Describe(SubTurn), Is.EqualTo(new[]
             {
-                $"text: {Big}", "read_file Succeeded: read_file ok", "read_file Succeeded: read_file ok",
-                "summary: The summary", "text: Done.", "subagent_result Succeeded: The result was passed on.",
+                $"text: {SubBig}", "read_file Succeeded: read_file ok", "summary: The summary",
+                "read_file Succeeded: read_file ok", "text: Done.", "subagent_result Succeeded: The result was passed on.",
             }));
             Assert.That(Card.Result, Is.EqualTo("It is there."));
             // The subagent's messages aren't the main model's.
@@ -59,14 +67,13 @@ public class SubagentSummaryTests : SubagentTests
     [Test]
     public async Task InterruptionDuringASummary_DropsItAndAsksForItAgain()
     {
-        ScriptBigCall(Sub);
-        Sub.EnqueueToolCall("s2", "read_file", "{}").EnqueueHanging(new LlmContentDelta("The "))
-            .EnqueueText("The summary");
+        ScriptBigCall();
+        Sub.EnqueueHanging(new LlmContentDelta("The ")).EnqueueText("The summary");
         CallResult();
         Call(Main, "run_subagent", new { prompt = Prompt });
         Main.EnqueueText("Two").EnqueueText("ok");
         var sending = Chat.SendAsync("hi");
-        await UntilAsync(() => Sub.Requests.Count == 3 && SubTurn.LastItem is SummaryItem { Text: "The " });
+        await UntilAsync(() => Sub.Requests.Count == 2 && SubTurn.LastItem is SummaryItem { Text: "The " });
 
         Assert.That(Chat.Interrupt("How far?"), Is.True);
 
@@ -74,8 +81,8 @@ public class SubagentSummaryTests : SubagentTests
         Assert.That(Chat.Turns[0].Status, Is.EqualTo(TurnStatus.Completed), Chat.Turns[0].Error);
         Assert.Multiple(() =>
         {
-            Assert.That(Describe(Sub.Requests[3]), Is.EqualTo(Describe(Sub.Requests[2])));
-            Assert.That(Sub.Requests[4].Messages[1].Content, Does.StartWith(HistoryCut.SummaryHeading));
+            Assert.That(Describe(Sub.Requests[2]), Is.EqualTo(Describe(Sub.Requests[1])));
+            Assert.That(Sub.Requests[3].Messages[1].Content, Does.StartWith(HistoryCut.SummaryHeading));
             Assert.That(Describe(SubTurn).Count(item => item.StartsWith("summary")), Is.EqualTo(1));
             Assert.That(Describe(SubTurn), Does.Contain("summary: The summary"));
             Assert.That(Card.Result, Is.EqualTo("It is there."));
@@ -85,8 +92,10 @@ public class SubagentSummaryTests : SubagentTests
     [Test]
     public async Task MainModelWhileTheSubagentIsPaused_IsSummarized_AndTheSubagentGoesOn()
     {
-        ScriptBigCall(Main);
-        Call(Main, "run_subagent", new { prompt = Prompt });
+        // In one reply, so that the context is only full once the user's message has paused the subagent.
+        Main.Enqueue(new ScriptedReply(
+            [new LlmContentDelta(Big)],
+            [new LlmToolCallRequest("c", "run_subagent", JsonSerializer.Serialize(new { prompt = Prompt }))]));
         Sub.EnqueueHanging();
         CallResult();
         var sending = Chat.SendAsync("hi");
@@ -97,20 +106,18 @@ public class SubagentSummaryTests : SubagentTests
 
         await sending;
         Assert.That(Chat.Turns[0].Status, Is.EqualTo(TurnStatus.Completed), Chat.Turns[0].Error);
-        var after = Main.Requests[3].Messages;
+        var after = Main.Requests[2].Messages;
         Assert.Multiple(() =>
         {
-            Assert.That(Main.Requests[2].Messages[^1].Content, Does.EndWith(ContextSummarizer.Request));
-            Assert.That(after[1].Content, Does.Contain($"\n{PausedFact}]\n\n{HistoryCut.TurnMessageHeading}\n\nhi"));
-            // The call that started the subagent is kept, with the message that paused it.
-            Assert.That(after.Skip(2).Select(message => message.Role),
-                Is.EqualTo(new[] { ChatRole.Assistant, ChatRole.Tool }));
-            Assert.That(after[2].ToolCalls!.Single().Name, Is.EqualTo("run_subagent"));
-            Assert.That(after[3].Content, Does.Contain("How far?"));
+            // Joined to the result of run_subagent, which has the message that paused it.
+            Assert.That(Main.Requests[1].Messages[^1].Content,
+                Does.Contain("How far?").And.EndWith(ContextSummarizer.Request));
+            Assert.That(after, Has.Count.EqualTo(2));
+            Assert.That(after[1].Content, Does.EndWith($"\n{PausedFact}]\n\n{HistoryCut.TurnMessageHeading}\n\nhi"));
             Assert.That(Describe(Chat.Turns[0]), Is.EqualTo(new[]
             {
-                $"text: {Big}", "read_file Succeeded: read_file ok", "run_subagent Succeeded: It is there.",
-                "user: How far?", "summary: The summary", "text: Two", "text: ok",
+                $"text: {Big}", "run_subagent Succeeded: It is there.", "user: How far?", "summary: The summary",
+                "text: Two", "text: ok",
             }));
             Assert.That(Main.Requests[^1].Messages[^1].Content,
                 Is.EqualTo($"[Note: {SubagentEnd.FinishedNote}]\n\nIt is there."));
@@ -126,10 +133,9 @@ public class SubagentSummaryTests : SubagentTests
     public async Task Limit_DoesNotCountTheSummary_AlsoAfterAFailedOne()
     {
         Chats.Settings = Chats.Settings with { MaxRoundTrips = 3 };
-        ScriptBigCall(Sub);
-        Sub.EnqueueToolCall("s2", "read_file", "{}")
-            .EnqueueToolCall("x1", "read_file", "{}").EnqueueToolCall("x2", "read_file", "{}")
-            .EnqueueText("The summary").EnqueueToolCall("s3", "read_file", "{}");
+        ScriptBigCall();
+        Sub.EnqueueToolCall("x1", "read_file", "{}").EnqueueToolCall("x2", "read_file", "{}")
+            .EnqueueText("The summary").EnqueueToolCall("s2", "read_file", "{}").EnqueueToolCall("s3", "read_file", "{}");
         ScriptRun();
         var sending = Chat.SendAsync("hi");
 
@@ -157,15 +163,15 @@ public class SubagentSummaryTests : SubagentTests
         Call(Main, "run_subagent", new { prompt = Prompt });
         var sending = Chat.SendAsync("hi");
         await UntilAsync(() => Sub.Requests.Count == 1);
-        Main.EnqueueFailing(new ContextFullException("full")).EnqueueText("Two");
+        Main.EnqueueFailing(new ContextFullException("full")).EnqueueText("The summary").EnqueueText("Two");
         Call(Main, "read_file", new { });
         Main.EnqueueText("ok");
 
         Assert.That(Chat.Interrupt("How far?"), Is.True);
         await sending;
 
-        // Three requests and the one that was refused.
-        Assert.That(Main.Requests, Has.Count.EqualTo(4));
+        // Three requests, the one that was refused, and the summary.
+        Assert.That(Main.Requests, Has.Count.EqualTo(5));
         Assert.That(Chat.Turns[0].Status, Is.EqualTo(TurnStatus.RoundTripLimitReached));
     }
 
@@ -184,7 +190,7 @@ public class SubagentSummaryTests : SubagentTests
         await sending;
     }
 
-    /// <summary>Has the model reply with Big and a call, in one reply.</summary>
-    private static void ScriptBigCall(FakeChatCompletionClient model) =>
-        model.Enqueue(new ScriptedReply([new LlmContentDelta(Big)], [new LlmToolCallRequest("b1", "read_file", "{}")]));
+    /// <summary>Has the subagent reply with SubBig and a call, in one reply.</summary>
+    private void ScriptBigCall() =>
+        Sub.Enqueue(new ScriptedReply([new LlmContentDelta(SubBig)], [new LlmToolCallRequest("b1", "read_file", "{}")]));
 }
