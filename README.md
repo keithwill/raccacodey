@@ -3,8 +3,9 @@
 A desktop AI agent for local models. Open it like any other app, give it the URL
 of an OpenAI-compatible server, and chat. It is mainly for coding and small games.
 
-It is at an early stage. For now it can read, search and change your files, but it
-can't run commands. [doc/design.md](doc/design.md) describes what is planned.
+It is at an early stage. For now it can read, search and change your files and run
+commands, but it can't start background processes. [doc/design.md](doc/design.md)
+describes what is planned.
 
 ## What it does
 
@@ -14,6 +15,8 @@ can't run commands. [doc/design.md](doc/design.md) describes what is planned.
   by name and search their text.
 - **Writes, edits and deletes files** in the folders you add to a chat, and shows a diff
   of each change. [Writing files](#writing-files) says where it can write.
+- **Runs commands**, such as a build or its tests, and asks first unless you have allowed
+  them. See [Running commands](#running-commands).
 - **Undoes the changes of a turn**, also of an older one. See [Undo](#undo).
 - **Works in a folder you choose** for each chat, before its first message. If that
   folder has an `AGENTS.md`, it is given to the model. Other folders can be added and
@@ -23,8 +26,9 @@ can't run commands. [doc/design.md](doc/design.md) describes what is planned.
 - **Shows what the model does**: its reasoning, each use of a tool with the result,
   and how much of the context is used if the server reports it.
 
-The folders of a chat limit where the model can write, not what it can read. It can read
-any file your account can read, without asking, and what it reads is sent to the server.
+The folders of a chat limit where the model can write with its file tools, not what its
+commands can change or what it can read. It can read any file your account can read,
+without asking, and what it reads is sent to the server.
 
 Long chats aren't shortened, so one that fills the model's context has to be
 continued in a new chat.
@@ -41,12 +45,57 @@ Before it changes a file anywhere else, the app asks you:
 - **Add folder** lets the chat write in that folder from then on. You can pick any folder
   from the file's own up to the drive. The root of the file's repository is already
   selected, or the file's own folder if there is no repository.
-- **Allow once** allows only that change.
+- **Allow once** does the same, but only until the turn ends.
 - **Don't allow** tells the model not to try again unless you ask for it.
+
+With **Ask before edits** turned on in the [settings](#settings), the app also asks before a
+change in the chat's folders, and shows it to you. **Allow once** then covers every later
+change there until the turn ends. Files in the scratch folder aren't asked about.
+
+A turn is your message and everything the model does about it, also after Continue or Try
+again. It ends with your next message.
 
 Links are followed first, so the question shows where the file really is. The model can't
 change Raccacodey's own data folder, apart from the chat's scratch folder. It can't delete
 folders or links.
+
+## Running commands
+
+**The folders of a chat don't limit commands.** A command can change whatever your account
+can change, and [Undo](#undo) doesn't cover it.
+
+A command runs without asking if the prefixes you have saved cover it. The prefix
+`dotnet build` covers every command that starts with those words, such as
+`dotnet build -c Release`, but not `dotnet buildx`. If a command has several parts, joined
+with `|`, `&&`, `||` or `;`, each of them has to be covered. Common filters that only read
+and print, such as `Select-String` or `grep`, always are.
+
+Before any other command, the app shows you all of it, with the parts that aren't covered
+marked:
+
+- **Always allow** saves the prefixes that the model suggests, for all chats. You can edit
+  them first. It is only offered if they cover all the marked parts.
+- **Run once** saves nothing.
+- **Don't run** tells the model not to try again unless you ask for it. You can add a note.
+
+A prefix allows all that the program can do. `dotnet build` runs whatever the project file
+says, and `python` can do nearly anything, so the app warns about prefixes like that one.
+
+Some commands can only be run once, whatever you have saved. These write to a file with `>`,
+insert the result of other code with `$(...)`, have parentheses, braces or several lines, or
+have something else that the app can't be sure about.
+
+You see the output as it arrives. Of more than 12,000 characters, the model gets only the
+start and the end. All of it, up to 20 MB, is saved in the chat's scratch folder, where the
+model can search it. A command is stopped after 60 seconds, unless the model asks for more,
+up to 10 minutes.
+
+Stop and the time limit end a command and what it started, but not always in Git Bash.
+Programs such as `sleep` can go on there until they end by themselves.
+
+**The shell** is PowerShell 7 if it is installed, and otherwise the Windows PowerShell 5.1
+that every Windows has. You can choose one of them or Git Bash in the settings. The Command
+Prompt and the Bash of WSL aren't offered.
 
 ## Undo
 
@@ -57,12 +106,27 @@ changes would be lost.
 
 Undo doesn't cover:
 
+- anything that a command changed
 - files in the scratch folder, which is where a chat without a chosen folder works
 - new folders, which stay even if they are empty
 - Undo itself, which can't be undone
 
 It works from copies, made before each change and kept until the chat is deleted. A chat that
 changes large files many times can take up a lot of space.
+
+## Settings
+
+The gear opens the settings in place of the chat:
+
+- **Server**: the URL, the API key and the model.
+- **Permissions**: whether to ask before edits, whether to ask about commands or allow them
+  all, the shell, and the list of saved prefixes, which you can add to, edit and remove.
+  These are saved at once and count for every chat, also while it works.
+- **System prompt**: the text at the start of the instructions for the model. The app always
+  adds the folders, the shell and `AGENTS.md` after it. Only new chats use a changed text.
+
+The server and the system prompt have a Save button. Closing the page without it drops what
+you typed there.
 
 ## Requirements
 

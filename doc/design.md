@@ -1,6 +1,6 @@
 # Raccacodey design sketch
 
-Status: draft, 2026-12-10. Steps 1 and 2 of the [build order](#build-order) are built, following the plans linked there. The rest isn't built yet.
+Status: draft, 2026-12-10. Steps 1 to 3 of the [build order](#build-order) are built, following the plans linked there. The rest isn't built yet.
 
 Raccacodey is a desktop AI agent for local models. You open it like any other app, give it the URL of an OpenAI-compatible server, and chat. It can read anything you can read, write in the folders you add, and run the commands you allow. It is mainly for coding and small games, but handles general requests too.
 
@@ -46,7 +46,7 @@ A session is one chat plus its folders. Sessions are saved as they go and listed
 - **The working folder** is the first folder added before the first message. Relative paths, searches and commands start there. With no folders, it is the scratch directory, so a general request needs no setup. It is part of the system prompt, so it doesn't change once the chat has started.
 - **Writing somewhere else** pauses and asks. The user picks one:
   - **Add folder** adds a folder to the session: the file's own or any above it. The repository's root is already selected, or the file's own folder when there is no repository.
-  - **Allow once** allows only that change, which is copied and can be undone like any other.
+  - **Allow once** allows the selected folder in the same way, but only until the turn ends, also after Continue or Try again. The changes are copied and can be undone like any other.
   - **Don't allow** gives the model an error that says not to try again unless the user asks.
 - **Raccacodey's own data folder** can't be written to, even if it is inside one of the session's folders, and nothing is asked. The session's scratch directory is the only exception.
 - Symlinks and junctions are resolved before a write is checked, also those inside a link's target. A link that can't be resolved is an error.
@@ -71,9 +71,22 @@ Twelve tools, all always visible to the model.
 
 There is one set of permissions per user, and it applies to every session. The settings are:
 
-1. **Ask before edits**: off by default.
+1. **Ask before edits**: off by default. The first change in the session's folders then shows its diff and asks. "Allow once" covers every later one until the turn ends, and "Don't allow" gives the model an error. Files in the scratch directory aren't asked about. For a file outside the folders, the question about the folder shows the diff too, so nobody is asked twice.
 2. **Commands**: "ask unless allowed" (default) or "allow everything".
 3. **Allowed commands**: the saved prefixes, which can be added, edited and removed.
+
+They are on the settings page with the [shell](#shell), and a change counts at once, also in a turn that is running.
+
+### Shell
+
+| System | Offered, if installed | Automatic choice |
+|---|---|---|
+| Windows | PowerShell 7, Windows PowerShell 5.1, Git Bash | The first in that order |
+| Linux, macOS | Bash, sh, PowerShell 7 | The first in that order |
+
+- A setting can pick another installed shell. If that one is gone later, the automatic choice is used.
+- The Windows Command Prompt (cmd) isn't offered, and neither is the `bash` on the Windows PATH, which is usually WSL's.
+- The system prompt names the shell. If it has changed since, the next message to the model starts with a note.
 
 ### Allowed command prefixes
 
@@ -85,7 +98,7 @@ The model suggests prefixes as part of the call:
 
 A command is split into parts at `|`, `&&`, `||` and `;`. It runs without asking when **every part** is covered by a saved prefix or is a built-in filter. The example needs only `dotnet build`, because `Select-String` is a built-in filter.
 
-Otherwise the user sees the whole command, with the parts that aren't covered marked, and picks one:
+Otherwise the user sees the whole command, with the parts that aren't covered marked and invisible characters shown as codes, and picks one:
 
 - **Run once**
 - **Always allow `dotnet build`**, with each prefix editable. They are saved and apply at once to all sessions, current and future.
@@ -95,6 +108,7 @@ Rules:
 
 - **Prefixes match whole words.** `dotnet build` matches `dotnet build -c Release`, but not `dotnet buildx`. On Windows the program name ignores case.
 - **Every part counts.** Allowing `dotnet build` doesn't allow `dotnet build; del *`, because nothing covers the second part.
+- **A prefix is plain words**, without quotes, variables, wildcards or separators.
 - **Suggestions must fit.** "Always allow" is offered only when the suggested prefixes cover every part that isn't already covered.
 - **Built-in filters never need allowing.** These only read, filter or print, or change the current directory:
   - PowerShell: `Select-String`, `Select-Object`, `Sort-Object`, `Measure-Object`, `Get-Content`, `Out-String`, `Format-Table`, `Format-List`, `Set-Location`, and their usual aliases
@@ -102,8 +116,8 @@ Rules:
   - Both: `echo`
 - **Programs that can write files or run other programs aren't built in**, even when they are mostly used as filters: `sed`, `awk`, `sort`, `tee`, `xargs`, `find`, `ForEach-Object`. The user can allow them like any other prefix.
 - **Combining or discarding output is fine** (`2>&1`, `2>/dev/null`, `2>$null`). Redirecting to a file isn't.
-- **Anything else can only be run once.** That covers redirecting to a file, substitution (`$(...)`, backticks in Bash), script blocks and parentheses, a background `&`, several lines, and anything the splitter doesn't understand. It must know the quoting rules of the shell in use, so a `|` inside quotes isn't a split. When unsure, it asks.
-- **Very broad prefixes get a warning**, such as a bare `python`, `node`, `powershell` or `cmd`, because they allow nearly anything.
+- **Anything else can only be run once.** That covers redirecting to a file, substitution (`$(...)`, backticks in Bash), script blocks and parentheses, a background `&`, several lines, and anything the splitter doesn't understand. In PowerShell, it also covers curly quotes anywhere, because they work as quotes there, and a part that starts with a digit, a quote or a variable. It must know the quoting rules of the shell in use, so a `|` inside quotes isn't a split. When unsure, it asks.
+- **Very broad prefixes get a warning**, because they allow nearly anything. These are programs that run other programs or code, when the prefix names neither: `python`, `node`, `powershell`, `cmd`, `find` or `sudo`, also with only options after them, as in `python -c`, and `sudo bash`.
 - The same prefixes cover `start_process`.
 
 The splitter and matcher decide what runs without asking, so they are plain functions with no UI or IO, and get the most thorough tests in the project.
@@ -114,9 +128,11 @@ The folder limit applies to the file tools, not to commands. An allowed command 
 
 Models mostly chain commands to shorten output, so `run_command` makes that less necessary:
 
-- Short output is returned whole.
-- For long output, the result holds the start and the end, and the full text is saved to a file in the session's scratch directory. The result gives the path, so the model can `grep` or `read_file` it without running the command again.
+- Output of up to 12,000 characters is returned whole.
+- For longer output, the result holds the first 3,000 and the last 9,000, and the full text, up to 20 MB, is saved to a file in the session's scratch directory. The result gives the path, so the model can `grep` or `read_file` it without running the command again.
 - The tool description says this, so the model knows it needn't filter.
+
+The user sees the output on the command's card as it arrives. That is the last 200 lines while the command runs.
 
 Yamca keeps only the first 16,000 characters of each stream here, which loses the end, where build and test errors usually are. There are no filter parameters on the tool. They would be one more thing for a small model to learn, and it would still use pipes.
 
@@ -158,7 +174,7 @@ Carried over from yamca. `start_process` starts something long-lived, such as `d
 - A Processes panel shows each one with its output and stop and restart buttons.
 - All of them are stopped when the app closes. If the app crashes, they may be left running.
 
-`run_command` is for things that finish. It times out after 60 seconds by default, so its description sends anything with a window or a watcher to `start_process`.
+`run_command` is for things that finish. It times out after 60 seconds by default, and 10 minutes at most, so its description sends anything with a window or a watcher to `start_process`.
 
 ## Connecting to a server
 
@@ -168,7 +184,8 @@ Context size is read from the server when it reports one, as yamca does for llam
 
 ## Prompt and theme
 
-- The built-in system prompt is as short as yamca's ("You are a coding assistant."), plus the working folder and shell. It can be edited.
+- The built-in system prompt is as short as yamca's ("You are a coding assistant."), plus the folders and the shell.
+- The text at its start can be edited on the settings page. The folders, the shell and `AGENTS.md` are always added after it. Only new sessions use a changed text, because the prompt of a started one stays the same.
 - If the working folder has an `AGENTS.md`, it is included when the session starts.
 - The raccoon theme is in the UI only: icon, colors, empty states. Nothing in the prompts or replies.
 - Images in replies are shown as links. Loading them would let text in a file trick the model into sending data out through an image address.
@@ -178,9 +195,9 @@ Context size is read from the server when it reports one, as yamca does for llam
 Everything is plain JSON and ordinary files, in the user's local app data folder (`%LOCALAPPDATA%\Raccacodey` on Windows):
 
 ```
-settings.json                server, permissions, allowed prefixes, preferences
+settings.json                server, permissions, allowed prefixes, shell, system prompt
 raccacodey.lock              held while the app runs, so only one copy does
-sessions/<id>/session.json   title, folders, dates
+sessions/<id>/session.json   title, folders, shell, dates
 sessions/<id>/chat.json      messages and what the chat showed
 sessions/<id>/scratch/
 sessions/<id>/backups/
@@ -210,7 +227,7 @@ Each step ends with something that runs.
 
 1. **Window and chat** ([plan](plans/2026-12-10-window-and-chat.md)). Connect to a server, saved chats with a sidebar, one working folder, the four read-only tools. Publish for all three platforms, and run on Windows.
 2. **Folders and writing** ([plan](plans/2026-12-10-folders-and-writing.md)). Several folders per session, write tools, file copies, Undo.
-3. **Commands.** `run_command`, long output, prefixes, the approval prompt, "ask before edits", the settings page with the editable system prompt.
+3. **Commands** ([plan](plans/2026-12-10-commands.md)). `run_command`, long output, prefixes, the approval prompt, "ask before edits", the settings page with the editable system prompt.
 4. **Background processes.**
 5. **Subagent.**
 6. **Finish.** Summarizing and the context size field, theme, icon, first-run polish, a zip per platform.
@@ -219,5 +236,6 @@ Installing is a self-contained zip at first. winget, Chocolatey or the Microsoft
 
 ## Risks
 
+- **Processes that outlive their command.** On a timeout or Stop, the process tree is killed, but a process that has lost its parent isn't in it. This happens in Git Bash with its own programs, such as `sleep`.
 - **Linux and macOS.** Only Windows can be tested for now. The other two are published and documented as untested, and neither is called supported until it has been run on a real machine. Problems there will be found late.
 - **WebView2 missing.** Some Windows machines may not have it. PhotinoX can install it automatically, and the app turns that on. It hasn't been tried, because it needs a machine without WebView2.
