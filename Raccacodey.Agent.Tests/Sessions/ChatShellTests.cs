@@ -131,7 +131,7 @@ public class ChatShellTests
 
         var requests = _chats.Llm.Requests;
         Assert.That(requests[1].Messages[0], Is.EqualTo(requests[0].Messages[0]));
-        Assert.That(requests[2].Messages[0].Content, Does.StartWith("You write games.\n\nWorking folder: "));
+        Assert.That(requests[2].Messages[0].Content, Does.StartWith("You write games.\n\nWhen a task has several parts"));
     }
 
     private void Choose(Shell shell) => _chats.Settings = _chats.Settings with { Shell = shell.Kind };

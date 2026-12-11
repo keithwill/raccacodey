@@ -17,6 +17,11 @@ public static class SystemPrompt
         "You are a coding assistant.\n\n"
         + "Your responses are rendered as GitHub-flavored Markdown — use fenced code blocks for code, and standard Markdown for emphasis, lists, and tables.";
 
+    /// <summary>Not part of <see cref="BuiltInText"/>, because a subagent can't start others, and the
+    /// user's own text replaces that one.</summary>
+    private const string DelegationText =
+        "When a task has several parts, or needs a lot of reading, give each part to a subagent with run_subagent, one after the other. Let the subagent read the files it needs, instead of reading them here first. Keep this chat for planning and for putting the results together. Do small tasks yourself.";
+
     private const string SubagentText =
         "You are working as a subagent on the task in the first message. Nobody can answer questions, so make reasonable assumptions. When you have finished, call subagent_result with what the task asks for, what you changed, and anything that is left to do. Keep it short and leave out the steps. Nothing else you write is passed on.";
 
@@ -40,7 +45,7 @@ public static class SystemPrompt
         ArgumentException.ThrowIfNullOrWhiteSpace(shell);
 
         List<string> sections = [string.IsNullOrWhiteSpace(text) ? BuiltInText : text.Trim()];
-        if (isSubagent) sections.Add(SubagentText);
+        sections.Add(isSubagent ? SubagentText : DelegationText);
         // Forward slashes, like every path the tools show.
         sections.Add($"Working folder: {ToolPaths.ToForwardSlashes(workingFolder)}");
 

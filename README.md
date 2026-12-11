@@ -198,8 +198,8 @@ The gear opens the settings in place of the chat:
   all, the shell, and the list of saved prefixes, which you can add to, edit and remove.
   These are saved at once and count for every chat, also while it works.
 - **System prompt**: the text at the start of the instructions for the model. The app always
-  adds the folders, the shell and `AGENTS.md` or `CLAUDE.md` after it. Only new chats and new subagents use a
-  changed text.
+  adds a paragraph about subagents, the folders, the shell and `AGENTS.md` or `CLAUDE.md` after
+  it. Only new chats and new subagents use a changed text.
 - **Limit**: how many requests the model can make before it pauses, which is 100 unless you
   change it. This is for a model that goes in circles. After the pause, you can let it go on.
   The model needs another request each time it has used tools, and each subagent has a count

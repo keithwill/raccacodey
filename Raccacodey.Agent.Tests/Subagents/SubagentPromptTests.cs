@@ -13,6 +13,11 @@ public class SubagentPromptTests : SubagentTests
         + "changed, and anything that is left to do. Keep it short and leave out the steps. Nothing else you write is "
         + "passed on.";
 
+    private const string ParagraphOfTheChat =
+        "When a task has several parts, or needs a lot of reading, give each part to a subagent with run_subagent, "
+        + "one after the other. Let the subagent read the files it needs, instead of reading them here first. Keep "
+        + "this chat for planning and for putting the results together. Do small tasks yourself.";
+
     [TestCase(null)]
     [TestCase("\nYou write games.\n\nBe brief.\n")]
     public async Task Paragraph_ComesAfterTheBuiltInTextOrTheUsersOwn(string? text)
@@ -27,10 +32,10 @@ public class SubagentPromptTests : SubagentTests
         var shell = new ShellResolver().Resolve(null).Name;
         var expected = SystemPrompt.Build(text, Work.Path, [Outside.Path], Chat.ScratchFolder, shell);
         var start = text?.Trim() ?? SystemPrompt.BuiltInText;
-        Assert.That(expected, Does.StartWith(start + "\n\nWorking folder: ").And.EndsWith("\n\nUse tabs."));
+        Assert.That(expected, Does.StartWith($"{start}\n\n{ParagraphOfTheChat}\n\nWorking folder: ").And.EndsWith("\n\nUse tabs."));
         foreach (var request in Main.Requests) Assert.That(request.Messages[0].Content, Is.EqualTo(expected));
         Assert.That(Sub.Requests[0].Messages[0].Content,
-            Is.EqualTo($"{start}\n\n{Paragraph}{expected[start.Length..]}"));
+            Is.EqualTo($"{start}\n\n{Paragraph}{expected[$"{start}\n\n{ParagraphOfTheChat}".Length..]}"));
     }
 
     [Test]

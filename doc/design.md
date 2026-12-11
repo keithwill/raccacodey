@@ -164,7 +164,7 @@ Before a file tool changes or deletes a file, the file is copied to `backups/`. 
 There is one kind. `run_subagent` takes only a `prompt`.
 
 - It uses the same server, model, shell, folders and permissions as its session, and has every tool except `run_subagent` and `stop_subagent`.
-- **Its system prompt** is that of a new session, so the user's text or the built-in one, the folders, the shell and `AGENTS.md`. After the text comes a fixed paragraph: it is a subagent, nobody can answer questions, and only what it gives to `subagent_result` is passed on.
+- **Its system prompt** is that of a new session, so the user's text or the built-in one, the folders, the shell and `AGENTS.md`. In place of the paragraph about handing out work comes another: it is a subagent, nobody can answer questions, and only what it gives to `subagent_result` is passed on.
 - **Its permission questions appear in the parent session**, marked as coming from the subagent. This differs from yamca, where subagents are allowed everything and never ask.
 - It finishes by calling `subagent_result`, a tool only it has. If it ends its reply without that, it gets one reminder. If it forgets again, its last message is passed on as an error.
 - Subagents run one at a time, which suits a local server.
@@ -224,6 +224,7 @@ Context size is read from the server when it reports one, as yamca does for llam
 
 - The built-in system prompt is as short as yamca's ("You are a coding assistant."), plus the folders and the shell.
 - The text at its start can be edited on the settings page. The folders, the shell and `AGENTS.md` are always added after it. Only new sessions and new subagents use a changed text, because the prompt of a started one stays the same.
+- After that text comes a fixed paragraph, which tells the model to give the parts of a larger task to subagents and to do small tasks itself. Without it, the model we tried did everything itself. It isn't part of the built-in text, because subagents get that too and can't start others, and because the user's own text replaces it.
 - If the working folder has an `AGENTS.md`, it is included when the session starts. Otherwise `AGENT.md` and then `CLAUDE.md` are tried. Only the first that has any text is used, and upper and lower case don't matter.
 - The raccoon theme is in the UI only: icon, colors, empty states. Nothing in the prompts or replies.
 - Images in replies are shown as links. Loading them would let text in a file trick the model into sending data out through an image address.

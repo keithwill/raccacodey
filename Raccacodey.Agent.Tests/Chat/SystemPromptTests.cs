@@ -21,11 +21,12 @@ public class SystemPromptTests
     {
         var sections = Build(_folder.Path).Split("\n\n");
 
-        Assert.That(sections, Has.Length.EqualTo(4));
+        Assert.That(sections, Has.Length.EqualTo(5));
         Assert.That(sections[0], Is.EqualTo("You are a coding assistant."));
         Assert.That(sections[1], Does.Contain("Markdown"));
-        Assert.That(sections[2], Is.EqualTo("Working folder: " + _folder.Path.Replace(Path.DirectorySeparatorChar, '/')));
-        Assert.That(sections[3], Is.EqualTo("Commands run in: PowerShell 7"));
+        Assert.That(sections[2], Does.Contain("run_subagent"));
+        Assert.That(sections[3], Is.EqualTo("Working folder: " + _folder.Path.Replace(Path.DirectorySeparatorChar, '/')));
+        Assert.That(sections[4], Is.EqualTo("Commands run in: PowerShell 7"));
     }
 
     [Test]
@@ -36,7 +37,7 @@ public class SystemPromptTests
 
         var prompt = Build(_folder.Path, "\nYou write games.\n\nBe brief.\n");
 
-        Assert.That(builtIn, Does.StartWith(SystemPrompt.BuiltInText + "\n\nWorking folder: "));
+        Assert.That(builtIn, Does.StartWith(SystemPrompt.BuiltInText + "\n\nWhen a task has several parts"));
         Assert.That(prompt, Is.EqualTo("You write games.\n\nBe brief." + builtIn[SystemPrompt.BuiltInText.Length..]));
     }
 
@@ -60,7 +61,7 @@ public class SystemPromptTests
         var prompt = SystemPrompt.Build(
             null, _folder.Path, [assets, tools], Path.Combine(_folder.Path, "scratch"), "Git Bash");
 
-        Assert.That(prompt.Split("\n\n")[2..], Is.EqualTo(new[]
+        Assert.That(prompt.Split("\n\n")[3..], Is.EqualTo(new[]
         {
             $"Working folder: {root}",
             $"You can also write in:\n- {root}/assets, old\n- {root}/tools",
