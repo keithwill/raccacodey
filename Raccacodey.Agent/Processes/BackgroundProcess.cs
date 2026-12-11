@@ -20,12 +20,29 @@ public enum ProcessState
 /// <param name="ExitCode">That of the shell. Null while it is running, and if the process was
 /// stopped.</param>
 /// <param name="WasStopped">Whether it was stopped, and didn't end by itself.</param>
-public sealed record ProcessStatus(ProcessState State, int? ExitCode = null, bool WasStopped = false);
+public sealed record ProcessStatus(ProcessState State, int? ExitCode = null, bool WasStopped = false)
+{
+    /// <summary>A sentence for the model about the process with this name and status.</summary>
+    internal string Describe(string name)
+    {
+        var process = $"The background process \"{name}\"";
+        return this switch
+        {
+            { State: ProcessState.Running } => $"{process} is running.",
+            { WasStopped: true } => $"{process} was stopped.",
+            { State: ProcessState.LeftRunning } =>
+                $"{process} has ended with exit code {ExitCode}, but something it started is still running.",
+            _ => $"{process} has ended with exit code {ExitCode}.",
+        };
+    }
+}
 
 /// <summary>A command that runs under a name until it ends or is stopped. <see cref="ProcessManager"/> starts
 /// and stops it. It stays the same when it is restarted. Can be used from any thread.</summary>
 public sealed class BackgroundProcess
 {
+    private const int MaxShortCommandLength = 300;
+
     private readonly AppPaths _paths;
     private readonly Action _reportChange;
 
@@ -52,6 +69,22 @@ public sealed class BackgroundProcess
 
     public string Command { get; }
 
+    /// <summary>The command on one line, and only the start of a long one. For telling the model about
+    /// it.</summary>
+    internal string ShortCommand
+    {
+        get
+        {
+            var line = string.Join(' ', Command.Split(
+                ['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            if (line.Length <= MaxShortCommandLength) return line;
+
+            // Not between the two halves of an emoji.
+            var isSplit = char.IsHighSurrogate(line[MaxShortCommandLength - 1]);
+            return line[..(isSplit ? MaxShortCommandLength - 1 : MaxShortCommandLength)] + "…";
+        }
+    }
+
     /// <summary>An absolute path.</summary>
     public string WorkingDirectory { get; }
 
@@ -72,6 +105,19 @@ public sealed class BackgroundProcess
     internal static BackgroundProcess Start(
         string name, string command, string workingDirectory, Shell shell, AppPaths paths, Action reportChange) =>
         new(name, command, workingDirectory, shell, paths, reportChange);
+
+    /// <summary>Waits until the process isn't <see cref="ProcessState.Running"/> any more, but no longer than
+    /// this.</summary>
+    internal async Task WaitForEndAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _run.ShellEnded.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+        }
+    }
 
     /// <summary>Returns false if it had already ended.</summary>
     internal async Task<bool> StopAsync()

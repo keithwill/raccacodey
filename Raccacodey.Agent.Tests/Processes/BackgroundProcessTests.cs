@@ -179,6 +179,7 @@ public class BackgroundProcessTests(ShellKind kind)
         var second = await StartAsync(command);
         Assert.That(second, Is.Not.SameAs(first));
         Assert.That(first.Status, Is.EqualTo(Stopped));
+        Assert.That(_manager.GetStatus(first.Id), Is.EqualTo(Stopped));
         Assert.That(_manager.Processes, Is.EqualTo(new[] { second }));
         WaitForStatus(second, leftRunning);
         programs.WaitForRunning(1);

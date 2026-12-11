@@ -1,5 +1,6 @@
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Processes;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tools;
 
@@ -13,6 +14,7 @@ internal sealed record ChatDependencies(
     ChatStore Store,
     ToolSet Tools,
     ShellResolver Shells,
+    ProcessManager Processes,
     Func<AppSettings> GetSettings,
     Action<Func<AppSettings, AppSettings>> UpdateSettings,
     Func<ServerSettings, IChatCompletionClient> CreateClient,

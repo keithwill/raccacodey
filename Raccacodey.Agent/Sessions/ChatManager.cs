@@ -1,5 +1,7 @@
 using Raccacodey.Agent.Commands;
+using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Processes;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tools;
 
@@ -23,11 +25,12 @@ public sealed class ChatManager
 
     public ChatManager(
         ChatStore store, SettingsStore settings, ServerClientFactory clients, ServerProbe probe, ToolSet tools,
-        ShellResolver shells)
+        ShellResolver shells, ProcessManager processes)
         : this(new ChatDependencies(
             store,
             tools,
             shells,
+            processes,
             () => settings.Current,
             settings.Update,
             clients.CreateCompletionClient,
@@ -80,8 +83,9 @@ public sealed class ChatManager
         }
     }
 
-    /// <summary>Takes a chat off the list at once, stops it, and then removes its folder. If the folder
-    /// can't be removed, the chat returns to the list and the task fails.</summary>
+    /// <summary>Takes a chat off the list at once, stops it and the background processes in its scratch folder,
+    /// and then removes its folder. If the folder can't be removed, the chat returns to the list and the task
+    /// fails.</summary>
     public Task DeleteAsync(Guid id)
     {
         Task deletion;
@@ -100,6 +104,11 @@ public sealed class ChatManager
     /// <summary>Whether deleting a chat would delete files in its scratch folder. Doesn't open the
     /// chat.</summary>
     public bool HasScratchFiles(Guid id) => _dependencies.Store.HasScratchFiles(id);
+
+    /// <summary>The names of the background processes that deleting a chat would stop, because they run in its
+    /// scratch folder. Doesn't open the chat.</summary>
+    public IReadOnlyList<string> GetScratchProcesses(Guid id) =>
+        [.. FindScratchProcesses(id).Select(process => process.Name)];
 
     /// <summary>Stops every chat and waits for their last saves, and for chats that are being deleted,
     /// but for no more than 5 seconds. For when the app closes.</summary>
@@ -149,6 +158,8 @@ public sealed class ChatManager
         try
         {
             if (chat is not null) await chat.CloseAsync().ConfigureAwait(false);
+            // Now that the chat can't start any more. On Windows, the folder can't be removed while they run.
+            await Task.WhenAll(FindScratchProcesses(id).Select(_dependencies.Processes.StopAsync)).ConfigureAwait(false);
             _dependencies.Store.Delete(id);
             lock (_gate) _deletions.Remove(id);
         }
@@ -165,6 +176,20 @@ public sealed class ChatManager
             Changed?.Invoke();
             throw;
         }
+    }
+
+    /// <summary>Those that haven't ended, and whose directory is a chat's scratch folder or in it.</summary>
+    private List<BackgroundProcess> FindScratchProcesses(Guid id)
+    {
+        var scratch = GetRealPath(_dependencies.Store.GetScratchFolder(id));
+        return
+        [
+            .. _dependencies.Processes.Processes.Where(process =>
+                process.Status.State != ProcessState.Ended
+                && WriteRules.IsInside(GetRealPath(process.WorkingDirectory), scratch)),
+        ];
+
+        static string GetRealPath(string path) => RealPath.Resolve(path).Path ?? path;
     }
 
     private void OnListItemChanged(LiveChat chat)

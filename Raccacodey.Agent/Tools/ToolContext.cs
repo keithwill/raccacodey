@@ -1,5 +1,6 @@
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Files;
+using Raccacodey.Agent.Processes;
 
 namespace Raccacodey.Agent.Tools;
 
@@ -10,6 +11,7 @@ namespace Raccacodey.Agent.Tools;
 /// once.</param>
 /// <param name="Shell">What commands run in.</param>
 /// <param name="Commands">Has to be asked before every command.</param>
+/// <param name="Processes">The background processes.</param>
 /// <param name="ReportOutput">Shows more output to the user while the tool runs. The texts are put together
 /// as they are. Can be called from any thread, but not by two at once, or after the tool has
 /// ended.</param>
@@ -19,4 +21,5 @@ public sealed record ToolContext(
     IFileChanger Files,
     Shell Shell,
     ICommandApprover Commands,
+    ProcessAccess Processes,
     Action<string> ReportOutput);

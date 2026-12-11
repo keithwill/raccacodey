@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Processes;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tests.Chat;
@@ -15,18 +16,24 @@ internal sealed class TestChats : IAsyncDisposable
 {
     private readonly TemporaryFolder _folder = new();
     private readonly List<ChatManager> _managers = [];
+    private readonly List<ProcessManager> _processManagers = [];
     private readonly ConcurrentDictionary<string, FakeChatCompletionClient> _clients = new();
 
     public TestChats()
     {
         Paths = new AppPaths(_folder.Path);
         Store = new ChatStore(Paths);
+        Processes = new ProcessManager(Paths);
         Manager = Reload();
     }
 
     public AppPaths Paths { get; }
     public ChatStore Store { get; }
     public ChatManager Manager { get; private set; }
+
+    /// <summary>The processes of the chats. <see cref="Reload"/> makes a new one, and those of the old one go
+    /// on until this is disposed.</summary>
+    public ProcessManager Processes { get; private set; }
 
     /// <summary>The replies for every chat that <see cref="For"/> wasn't called for.</summary>
     public FakeChatCompletionClient Llm { get; } = new();
@@ -56,10 +63,13 @@ internal sealed class TestChats : IAsyncDisposable
     /// as when the app has crashed.</summary>
     public ChatManager Reload(TimeSpan? stopTimeout = null)
     {
+        Processes = new ProcessManager(Paths);
+        _processManagers.Add(Processes);
         Manager = new ChatManager(new ChatDependencies(
             Store,
             new ToolSet(Tools ?? [Tool]),
             Shells,
+            Processes,
             () => Settings,
             change =>
             {
@@ -89,6 +99,7 @@ internal sealed class TestChats : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         foreach (var manager in _managers) await manager.StopAllAsync();
+        foreach (var processes in _processManagers) await processes.StopAllAsync();
         _folder.Dispose();
     }
 

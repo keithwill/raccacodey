@@ -29,6 +29,8 @@ public sealed class ProcessManager
     // Guards the fields below it. Never held while raising an event or using a process.
     private readonly Lock _gate = new();
     private readonly List<BackgroundProcess> _processes = [];
+    // How those ended whose name another one has taken, by their ids.
+    private readonly Dictionary<Guid, ProcessStatus> _replaced = [];
     private bool _isClosed;
 
     public ProcessManager(AppPaths paths)
@@ -66,6 +68,13 @@ public sealed class ProcessManager
         lock (_gate) return _processes.Find(process => process.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>The status of the process with this id, also if another one has taken its name since. Null if
+    /// there was none, for example because it was started before the app was closed.</summary>
+    internal ProcessStatus? GetStatus(Guid id)
+    {
+        lock (_gate) return _processes.Find(process => process.Id == id)?.Status ?? _replaced.GetValueOrDefault(id);
+    }
+
     /// <summary>What <see cref="StartAsync"/> would return without starting anything: an error, or the process
     /// that is already running. Null if it would start one.</summary>
     internal ProcessStart? Check(string name, string command, string workingDirectory)
@@ -84,7 +93,7 @@ public sealed class ProcessManager
             return new ProcessStart(process, WasRunning: true);
         return Refuse(
             $"The name \"{process.Name}\" is in use. It runs this command in "
-            + $"{ToolPaths.ToForwardSlashes(process.WorkingDirectory)}: {process.Command}\n"
+            + $"{ToolPaths.ToForwardSlashes(process.WorkingDirectory)}: {process.ShortCommand}\n"
             + "Choose another name, or stop that process first.");
     }
 
@@ -109,7 +118,11 @@ public sealed class ProcessManager
             process = BackgroundProcess.Start(name, command, workingDirectory, shell, _paths, RaiseChanged);
             lock (_gate)
             {
-                if (old is not null) _processes.Remove(old);
+                if (old is not null)
+                {
+                    _processes.Remove(old);
+                    _replaced[old.Id] = old.Status;
+                }
                 _processes.Add(process);
             }
         }

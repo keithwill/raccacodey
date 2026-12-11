@@ -36,6 +36,7 @@ internal sealed class ProcessRun
     // Whoever sets it first, the watching or Stop, decides how the process has ended.
     private int _isEnding;
     private volatile ProcessStatus _status = new(ProcessState.Running);
+    private readonly TaskCompletionSource _shellEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private ProcessRun(Process process, ProcessGroup group, ProcessOutput output, Action reportChange)
     {
@@ -53,6 +54,9 @@ internal sealed class ProcessRun
     public DateTimeOffset Started { get; } = DateTimeOffset.UtcNow;
 
     public ProcessStatus Status => _status;
+
+    /// <summary>Ends once the status isn't <see cref="ProcessState.Running"/> any more.</summary>
+    public Task ShellEnded => _shellEnded.Task;
 
     /// <summary>Throws <see cref="Win32Exception"/> if the shell can't be started.</summary>
     /// <param name="output">A new one, which nothing else writes to.</param>
@@ -139,6 +143,7 @@ internal sealed class ProcessRun
     private void SetStatus(ProcessStatus status)
     {
         _status = status;
+        _shellEnded.TrySetResult();
         _reportChange();
     }
 }

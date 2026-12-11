@@ -11,7 +11,7 @@ public sealed class RunCommandTool : ITool
 
     public string Name => "run_command";
 
-    public string Description => "Run a command in the shell named in the system prompt, and wait until it ends. It gets no input. Returns the exit code and the output. Long output is shortened and saved to a file that you can read or search, so there is no need to filter it. The user may be asked first.";
+    public string Description => "Run a command in the shell named in the system prompt, and wait until it ends. Use start_process for anything that doesn't end by itself, such as a server, a watcher or a program with a window. It gets no input. Returns the exit code and the output. Long output is shortened and saved to a file that you can read or search, so there is no need to filter it. The user may be asked first.";
 
     public string ParametersSchema => """
     {
@@ -30,24 +30,12 @@ public sealed class RunCommandTool : ITool
     public async Task<ToolResult> ExecuteAsync(
         JsonElement arguments, ToolContext context, CancellationToken cancellationToken)
     {
-        if (!ToolArguments.TryGetString(arguments, "command", out var command, out var error)
-            || !ToolArguments.TryGetStrings(arguments, "prefixes", out var prefixes, out error)
-            || !ToolArguments.TryGetString(arguments, "working_directory", ".", out var requested, out error)
+        if (!CommandArguments.TryRead(arguments, context, out var read, out var error)
             || !ToolArguments.TryGetInt(
-                arguments, "timeout_seconds", DefaultTimeout, 1, MaxTimeout, out var timeout, out error)
-            || !ToolArguments.TryResolvePath(context, requested, out var directory, out error))
+                arguments, "timeout_seconds", DefaultTimeout, 1, MaxTimeout, out var timeout, out error))
             return ToolResult.Error(error);
 
-        if (string.IsNullOrWhiteSpace(command))
-            return ToolResult.Error("The command is empty.");
-
-        // The shell would only get what comes before it, which isn't the command the user was asked about.
-        if (command.Contains('\0'))
-            return ToolResult.Error("The command has a NUL character (\\u0000), which no shell can run. Nothing was run.");
-
-        if (!Directory.Exists(directory))
-            return ToolResult.Error($"Directory not found: {ToolPaths.ToForwardSlashes(directory)}");
-
+        var (command, prefixes, directory) = read;
         var refusal = await context.Commands.ApproveAsync(Name, command, directory, prefixes, cancellationToken)
             .ConfigureAwait(false);
         if (refusal is not null) return ToolResult.Error(refusal);
@@ -69,7 +57,8 @@ public sealed class RunCommandTool : ITool
     private static string Describe(CommandResult result, Shell shell, int timeout)
     {
         var text = result.TimedOut
-            ? $"The command was stopped, because it took longer than {timeout} seconds."
+            ? $"The command was stopped, because it took longer than {timeout} seconds. "
+                + "If it doesn't end by itself, use start_process."
             : $"Exit code: {result.ExitCode}";
         text += "\n" + (result.Output.Length > 0 ? result.Output : "(no output)");
 

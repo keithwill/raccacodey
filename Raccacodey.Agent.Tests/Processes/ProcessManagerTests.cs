@@ -65,6 +65,17 @@ public class ProcessManagerTests
     }
 
     [Test]
+    public async Task LongCommand_IsShortenedInTheError()
+    {
+        await StartAsync("web", $"{Wait}\n# {new string('a', 296 - Wait.Length)}\U0001F99D{new string('b', 5_000)}");
+
+        var second = await StartAsync("web", Wait);
+
+        // Without the first half of the emoji.
+        Assert.That(second.Error, Does.Contain($": {Wait} # {new string('a', 296 - Wait.Length)}…\nChoose"));
+    }
+
+    [Test]
     public async Task SameCommandInAnotherDirectory_IsAnError()
     {
         await StartAsync("web", Wait);
@@ -105,6 +116,22 @@ public class ProcessManagerTests
         Assert.That(first.ReadOutput().Text, Is.EqualTo("one"));
         Assert.That(await _manager.RestartAsync(first), Is.EqualTo("Another process has taken the name \"web\"."));
         Assert.That(first.Status.State, Is.EqualTo(ProcessState.Ended));
+    }
+
+    [Test]
+    public async Task StatusById_IsAlsoKnownAfterAnotherProcessHasTheName()
+    {
+        var first = (await StartAsync("web", "exit 3")).Process!;
+        WaitForEnd(first);
+        var second = (await StartAsync("web", "exit 4")).Process!;
+        WaitForEnd(second);
+        var third = (await StartAsync("web", Wait)).Process!;
+
+        Assert.That(_manager.GetStatus(first.Id), Is.EqualTo(new ProcessStatus(ProcessState.Ended, 3)));
+        Assert.That(_manager.GetStatus(second.Id), Is.EqualTo(new ProcessStatus(ProcessState.Ended, 4)));
+        Assert.That(_manager.GetStatus(third.Id), Is.EqualTo(new ProcessStatus(ProcessState.Running)));
+        Assert.That(_manager.GetStatus(Guid.NewGuid()), Is.Null);
+        Assert.That(_manager.Processes, Is.EqualTo(new[] { third }));
     }
 
     [Test]

@@ -3,6 +3,7 @@ using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Processes;
 
 namespace Raccacodey.Agent.Sessions;
 
@@ -17,6 +18,8 @@ namespace Raccacodey.Agent.Sessions;
 /// nothing.</param>
 /// <param name="Shell">The shell that the model was last told about, also in
 /// <paramref name="Notes"/>. Null in chats from before there were commands.</param>
+/// <param name="Processes">The background processes that the model was given and believes to be running. Null when
+/// there are none.</param>
 internal sealed record SavedSession(
     int SchemaVersion,
     Guid Id,
@@ -27,7 +30,12 @@ internal sealed record SavedSession(
     string? Folder = null,
     IReadOnlyList<string>? AddedFolders = null,
     IReadOnlyList<string>? Notes = null,
-    ShellKind? Shell = null);
+    ShellKind? Shell = null,
+    IReadOnlyList<SavedProcess>? Processes = null);
+
+/// <param name="Id">That of a <see cref="BackgroundProcess"/>, which can be from an earlier run of the
+/// app.</param>
+internal sealed record SavedProcess(Guid Id, string Name);
 
 /// <summary>What <c>chat.json</c> holds. Both lists are needed, because neither can be made from the
 /// other: the messages have no reasoning or errors, and the turns don't have the text exactly as the

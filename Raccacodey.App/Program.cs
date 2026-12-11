@@ -5,6 +5,7 @@ using Photino.Blazor;
 using Photino.NET;
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Processes;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tools;
@@ -51,6 +52,7 @@ internal static class Program
             builder.Services.AddSingleton<ITool, RunCommandTool>();
             builder.Services.AddSingleton<ToolSet>();
             builder.Services.AddSingleton<ShellResolver>();
+            builder.Services.AddSingleton<ProcessManager>();
             builder.Services.AddSingleton<ChatStore>();
             builder.Services.AddSingleton<ChatManager>();
             builder.Services.AddSingleton(new FolderDialog(() => mainWindow!));

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Processes;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tests.Chat;
@@ -475,6 +476,7 @@ public class ChatManagerTests
             Assert.That(session.TryGetProperty("folder", out _), Is.False);
             Assert.That(session.TryGetProperty("addedFolders", out _), Is.False);
             Assert.That(session.TryGetProperty("notes", out _), Is.False);
+            Assert.That(session.TryGetProperty("processes", out _), Is.False);
             Assert.That(session.GetProperty("shell").ValueKind, Is.EqualTo(JsonValueKind.String));
             Assert.That(saved.GetProperty("schemaVersion").GetInt32(), Is.EqualTo(1));
             Assert.That(saved.GetProperty("messages")[0].GetProperty("role").GetString(), Is.EqualTo("system"));
@@ -492,7 +494,7 @@ public class ChatManagerTests
         var settings = new SettingsStore(_chats.Paths);
         var manager = new ChatManager(
             _chats.Store, settings, clients, new ServerProbe(clients), new ToolSet([new ReadFileTool()]),
-            new ShellResolver());
+            new ShellResolver(), new ProcessManager(_chats.Paths));
         settings.Update(_ => new AppSettings(new ServerSettings("http://localhost:8080/v1")));
         var chat = manager.Create();
 

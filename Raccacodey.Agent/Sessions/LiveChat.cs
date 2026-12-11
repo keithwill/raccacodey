@@ -2,6 +2,7 @@ using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Processes;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tools;
 
@@ -31,6 +32,8 @@ public sealed class LiveChat
     private int _sentNotes;
     // What the model was last told, in the system prompt or a note.
     private ShellKind? _shell;
+    // The background processes that the model was given and believes to be running, one for each name.
+    private readonly List<SavedProcess> _processes = [];
     private DateTimeOffset _updated;
     private bool _isRunning;
     private bool _isClosed;
@@ -70,6 +73,7 @@ public sealed class LiveChat
         _addedFolders.AddRange(session.AddedFolders ?? []);
         _notes.AddRange(session.Notes ?? []);
         _shell = session.Shell;
+        _processes.AddRange(session.Processes ?? []);
         _turns.AddRange(chat.Turns.Select(turn => turn.ToTurn()));
         _session = ChatSession.Restore(chat.Messages);
         _contextTokens = _session.EstimatedInputTokens;
@@ -336,6 +340,7 @@ public sealed class LiveChat
                 // Before the turn is added, because the first message needs no note.
                 if (_shell != shell.Kind) AddNote($"Commands now run in {shell.Name}.");
                 _shell = shell.Kind;
+                AddProcessNotes();
                 turn = new ChatTurn(message);
                 _turns.Add(turn);
                 message = TakeNotes() + message;
@@ -392,7 +397,9 @@ public sealed class LiveChat
                 shell, () => _dependencies.GetSettings().Permissions, SavePrefixes,
                 (question, token) => AskAsync(turn, question, token));
             var context = new ToolContext(
-                workingFolder, ScratchFolder, files, shell, commands, text => ReportOutput(turn, text));
+                workingFolder, ScratchFolder, files, shell, commands,
+                new ProcessAccess(_dependencies.Processes, FollowProcess, UnfollowProcess),
+                text => ReportOutput(turn, text));
             var loop = new AgentLoop(_session, _dependencies.CreateClient(server), _dependencies.Tools, context);
             _ = FindContextSizeAsync(server);
 
@@ -555,6 +562,26 @@ public sealed class LiveChat
         Changed?.Invoke();
     }
 
+    /// <summary>Has the model told when a process isn't running any more. Saved at once, because the app can be
+    /// closed before the tool has a result.</summary>
+    private void FollowProcess(BackgroundProcess process)
+    {
+        lock (_gate)
+        {
+            // The model now means this one by the name.
+            RemoveProcess(process.Name);
+            _processes.Add(new SavedProcess(process.Id, process.Name));
+        }
+        Save(includingChat: false);
+    }
+
+    /// <summary>The result of a tool tells the model that a process isn't running, so it needs no note. It is
+    /// saved with that result.</summary>
+    private void UnfollowProcess(BackgroundProcess process)
+    {
+        lock (_gate) RemoveProcess(process.Name);
+    }
+
     // Nothing is added to the turn while a tool runs.
     private static ToolCallItem GetRunningCall(ChatTurn turn) => (ToolCallItem)turn.LastItem!;
 
@@ -613,7 +640,8 @@ public sealed class LiveChat
                     ChatStore.SchemaVersion, Id, GetTitle(), _created, _updated, _customTitle, _folder,
                     _addedFolders.Count > 0 ? [.. _addedFolders] : null,
                     notes.Length > 0 ? notes : null,
-                    _shell);
+                    _shell,
+                    _processes.Count > 0 ? [.. _processes] : null);
             }
 
             string? error = null;
@@ -670,6 +698,26 @@ public sealed class LiveChat
     {
         if (_turns.Count > 0) _notes.Add(note);
     }
+
+    /// <summary>Adds a note about each process that isn't running any more, although the model believes
+    /// it.</summary>
+    // Needs _gate.
+    private void AddProcessNotes()
+    {
+        foreach (var process in _processes.ToList())
+        {
+            var status = _dependencies.Processes.GetStatus(process.Id);
+            if (status is { State: ProcessState.Running }) continue;
+
+            _processes.Remove(process);
+            AddNote(status?.Describe(process.Name)
+                ?? $"The background process \"{process.Name}\" was stopped, because Raccacodey was closed.");
+        }
+    }
+
+    // Needs _gate.
+    private void RemoveProcess(string name) =>
+        _processes.RemoveAll(process => process.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The notes that haven't been sent, as the start of a message. Empty when there are
     /// none.</summary>

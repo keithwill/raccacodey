@@ -7,20 +7,26 @@ namespace Raccacodey.Agent.Tests.Tools;
 public class RunCommandToolTests : ToolTests
 {
     private readonly RunCommandTool _tool = new();
-    private Approver _approver = null!;
+    private TestApprover _approver = null!;
     private Shell _shell = null!;
 
     [SetUp]
     public void SetUp()
     {
-        _approver = new Approver();
+        _approver = new TestApprover();
         _shell = new ShellResolver().Resolve(null);
     }
 
     private string ScratchFolder => Path.Combine(OuterFolder, "scratch");
 
     private protected override ToolContext CreateContext() =>
-        new(WorkingFolder, ScratchFolder, Files, _shell, _approver, _ => { });
+        TestToolContext.Create(WorkingFolder) with
+        {
+            ScratchFolder = ScratchFolder,
+            Shell = _shell,
+            Commands = _approver,
+            ReportOutput = _ => { },
+        };
 
     [Test]
     public async Task Success_HasTheExitCodeAndTheOutput()
@@ -62,7 +68,8 @@ public class RunCommandToolTests : ToolTests
         var result = await RunAsync(_tool, new { command = LongCommand, timeout_seconds = 4 });
 
         Assert.That(result, Is.EqualTo(ToolResult.Error(
-            "The command was stopped, because it took longer than 4 seconds.\nstarted")));
+            "The command was stopped, because it took longer than 4 seconds. "
+            + "If it doesn't end by itself, use start_process.\nstarted")));
     }
 
     [Test]
@@ -158,19 +165,4 @@ public class RunCommandToolTests : ToolTests
     /// <summary>Writes "started", and then goes on for a minute unless it is killed.</summary>
     internal static string LongCommand =>
         OperatingSystem.IsWindows() ? "echo started; ping -n 60 127.0.0.1 > $null" : "echo started; sleep 60";
-
-    private sealed class Approver : ICommandApprover
-    {
-        public string? Refusal { get; set; }
-
-        public List<(string Tool, string Command, string Directory, string Suggestions)> Asked { get; } = [];
-
-        public Task<string?> ApproveAsync(
-            string toolName, string command, string workingDirectory, IReadOnlyList<string> suggestions,
-            CancellationToken cancellationToken)
-        {
-            Asked.Add((toolName, command, workingDirectory, string.Join(", ", suggestions)));
-            return Task.FromResult(Refusal);
-        }
-    }
 }
