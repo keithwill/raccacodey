@@ -224,7 +224,7 @@ Context size is read from the server when it reports one, as yamca does for llam
 
 - The built-in system prompt is as short as yamca's ("You are a coding assistant."), plus the folders and the shell.
 - The text at its start can be edited on the settings page. The folders, the shell and `AGENTS.md` are always added after it. Only new sessions and new subagents use a changed text, because the prompt of a started one stays the same.
-- If the working folder has an `AGENTS.md`, it is included when the session starts.
+- If the working folder has an `AGENTS.md`, it is included when the session starts. Otherwise `AGENT.md` and then `CLAUDE.md` are tried. Only the first that has any text is used, and upper and lower case don't matter.
 - The raccoon theme is in the UI only: icon, colors, empty states. Nothing in the prompts or replies.
 - Images in replies are shown as links. Loading them would let text in a file trick the model into sending data out through an image address.
 

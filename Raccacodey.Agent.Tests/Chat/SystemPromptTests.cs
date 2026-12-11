@@ -104,6 +104,57 @@ public class SystemPromptTests
             Assert.That(Build(_folder.Path), Is.EqualTo(without));
     }
 
+    [TestCase("AGENTS.md")]
+    [TestCase("agents.md")]
+    [TestCase("AGENT.md")]
+    [TestCase("CLAUDE.md")]
+    [TestCase("Claude.md")]
+    public void InstructionsFile_CanHaveAnyOfTheNames(string name)
+    {
+        _folder.WriteFile(name, "Use tabs.");
+
+        Assert.That(Build(_folder.Path), Does.EndWith("\n\nUse tabs."));
+    }
+
+    [Test]
+    public void OnlyTheFirstInstructionsFile_IsUsed()
+    {
+        var without = Build(_folder.Path);
+        _folder.WriteFile("CLAUDE.md", "From CLAUDE.");
+        _folder.WriteFile("AGENT.md", "From AGENT.");
+        Assert.That(Build(_folder.Path), Is.EqualTo(without + "\n\nFrom AGENT."));
+
+        _folder.WriteFile("AGENTS.md", "From AGENTS.");
+        Assert.That(Build(_folder.Path), Is.EqualTo(without + "\n\nFrom AGENTS."));
+    }
+
+    [Test]
+    public void BlankInstructionsFile_IsPassedOver()
+    {
+        _folder.WriteFile("AGENTS.md", " \n");
+        _folder.WriteFile("CLAUDE.md", "Use tabs.");
+
+        Assert.That(Build(_folder.Path), Does.EndWith("\n\nUse tabs."));
+    }
+
+    [Test]
+    public void InstructionsFileThatCanNotBeRead_IsPassedOver()
+    {
+        var path = _folder.WriteFile("AGENTS.md", "Use spaces.");
+        _folder.WriteFile("CLAUDE.md", "Use tabs.");
+
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.That(Build(_folder.Path), Does.EndWith("\n\nUse tabs."));
+    }
+
+    [Test]
+    public void NoteAboutTheCut_NamesTheFile()
+    {
+        _folder.WriteFile("CLAUDE.md", new string('a', SystemPrompt.MaxInstructionsLength) + "b");
+
+        Assert.That(Build(_folder.Path), Does.EndWith(CutNote.Replace("AGENTS.md", "CLAUDE.md")));
+    }
+
     [Test]
     public void InstructionsOfExactlyTheLimit_AreNotCut()
     {

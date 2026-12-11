@@ -23,7 +23,8 @@ describes what is planned.
   See [Subagents](#subagents).
 - **Undoes the changes of a turn**, also of an older one. See [Undo](#undo).
 - **Works in a folder you choose** for each chat, before its first message. If that
-  folder has an `AGENTS.md`, it is given to the model. Other folders can be added and
+  folder has an `AGENTS.md` or a `CLAUDE.md`, it is given to the model. If it has both,
+  only `AGENTS.md` is. Other folders can be added and
   removed at any time.
 - **Saves chats** and lists them in a sidebar, where they can be reopened, continued,
   renamed and deleted. A chat goes on working while you look at another.
@@ -197,7 +198,7 @@ The gear opens the settings in place of the chat:
   all, the shell, and the list of saved prefixes, which you can add to, edit and remove.
   These are saved at once and count for every chat, also while it works.
 - **System prompt**: the text at the start of the instructions for the model. The app always
-  adds the folders, the shell and `AGENTS.md` after it. Only new chats and new subagents use a
+  adds the folders, the shell and `AGENTS.md` or `CLAUDE.md` after it. Only new chats and new subagents use a
   changed text.
 - **Limit**: how many requests the model can make before it pauses, which is 100 unless you
   change it. This is for a model that goes in circles. After the pause, you can let it go on.

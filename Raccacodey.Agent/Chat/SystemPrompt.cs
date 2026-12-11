@@ -5,10 +5,12 @@ namespace Raccacodey.Agent.Chat;
 /// <summary>Writes the system message of a new chat.</summary>
 public static class SystemPrompt
 {
-    /// <summary>How much of <c>AGENTS.md</c> is used, in bytes.</summary>
+    /// <summary>How much of the instructions file is used, in bytes.</summary>
     internal const int MaxInstructionsLength = 32 * 1024;
 
-    private const string InstructionsFile = "AGENTS.md";
+    /// <summary>The names of the instructions file, in the order they are tried. Upper and lower case
+    /// don't matter, also where the file system tells them apart.</summary>
+    private static readonly string[] InstructionsFiles = ["AGENTS.md", "AGENT.md", "CLAUDE.md"];
 
     /// <summary>The start of the prompt, unless the user has written another.</summary>
     public const string BuiltInText =
@@ -18,8 +20,8 @@ public static class SystemPrompt
     private const string SubagentText =
         "You are working as a subagent on the task in the first message. Nobody can answer questions, so make reasonable assumptions. When you have finished, call subagent_result with what the task asks for, what you changed, and anything that is left to do. Keep it short and leave out the steps. Nothing else you write is passed on.";
 
-    /// <summary>Includes the working folder's <c>AGENTS.md</c>, unless it is missing, blank or can't
-    /// be read.</summary>
+    /// <summary>Includes the first of the working folder's <see cref="InstructionsFiles"/> that isn't
+    /// missing, blank or impossible to read.</summary>
     /// <param name="text">What the user wants in place of <see cref="BuiltInText"/>, which is used if
     /// this is null or blank.</param>
     /// <param name="workingFolder">The same as <paramref name="scratchFolder"/> when the user hasn't
@@ -52,16 +54,35 @@ public static class SystemPrompt
             sections.Add($"Put temporary files in: {ToolPaths.ToForwardSlashes(scratchFolder)}");
         sections.Add($"Commands run in: {shell}");
 
-        var instructions = ReadInstructions(Path.Combine(workingFolder, InstructionsFile));
+        var instructions = ReadInstructions(workingFolder);
         if (instructions.Length > 0) sections.Add(instructions);
 
         return string.Join("\n\n", sections);
     }
 
-    private static string ReadInstructions(string path)
-    {
-        if (!File.Exists(path)) return "";
+    private static string ReadInstructions(string folder) =>
+        InstructionsFiles.SelectMany(name => FindFiles(folder, name)).Select(ReadInstructionsFile)
+            .FirstOrDefault(text => text.Length > 0) ?? "";
 
+    /// <summary>More than one only where the file system tells upper and lower case apart.</summary>
+    private static string[] FindFiles(string folder, string name)
+    {
+        var options = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0 };
+        try
+        {
+            // The order of the file system isn't always the same.
+            return Directory.Exists(folder)
+                ? [.. Directory.GetFiles(folder, name, options).Order(StringComparer.Ordinal)]
+                : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private static string ReadInstructionsFile(string path)
+    {
         try
         {
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
@@ -75,7 +96,7 @@ public static class SystemPrompt
 
             // The cut can be in the middle of a character, which then reads as U+FFFD.
             return text.TrimEnd('�').Trim()
-                + $"\n\n[{InstructionsFile} was cut here, because it is longer than 32 KB. Use read_file to see the rest.]";
+                + $"\n\n[{Path.GetFileName(path)} was cut here, because it is longer than 32 KB. Use read_file to see the rest.]";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
