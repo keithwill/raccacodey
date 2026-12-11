@@ -1,6 +1,6 @@
 # Raccacodey design sketch
 
-Status: draft, 2026-12-10. Steps 1 to 3 of the [build order](#build-order) are built, following the plans linked there. The rest isn't built yet.
+Status: draft, 2026-12-10. Steps 1 to 4 of the [build order](#build-order) are built, following the plans linked there. The rest isn't built yet.
 
 Raccacodey is a desktop AI agent for local models. You open it like any other app, give it the URL of an OpenAI-compatible server, and chat. It can read anything you can read, write in the folders you add, and run the commands you allow. It is mainly for coding and small games, but handles general requests too.
 
@@ -154,7 +154,7 @@ Before a file tool changes or deletes a file, the file is copied to `backups/`. 
 - Files in the scratch directory aren't copied, so Undo doesn't cover them.
 - Writes by a subagent belong to the session that started it.
 - Changes made by commands aren't copied, so Undo doesn't cover them.
-- Deleting a session deletes its scratch files and copies.
+- Deleting a session deletes its scratch files and copies. [Background processes](#background-processes) that run in its scratch directory are stopped first, and the dialog names them.
 
 ## Subagent
 
@@ -170,9 +170,16 @@ There is one kind. `run_subagent` takes only a `prompt`.
 
 Carried over from yamca. `start_process` starts something long-lived, such as `dotnet watch`, a dev server or a game window, under a name.
 
-- Processes belong to the app, not to a session. Every session can see, read and stop them, and starting a name that is already running returns the existing one.
-- A Processes panel shows each one with its output and stop and restart buttons.
-- All of them are stopped when the app closes. If the app crashes, they may be left running.
+- Processes belong to the app, not to a session. Every session can see, read and stop them.
+- **A name belongs to one running command.** Starting the same command in the same directory under it returns the existing process. Another command or directory is an error, because the name can be another project's server. The name is free again once the command has ended, and whatever it left running is stopped when a new one takes it.
+- **The first output comes with the start.** `start_process` waits up to 3 seconds, so that a wrong command or a port in use shows up at once.
+- **The Processes page** takes the place of the chat, like the settings. A button at the bottom of the sidebar opens it and shows how many are running. It has each process with its state, command and directory, the output of the chosen one, and buttons to stop and restart them. A restart doesn't ask about the command again.
+- **The end of the command isn't always the end of the process.** PowerShell doesn't wait for a program with a window, so a game goes on after its command has ended. Such a process is shown as left running, and can still be stopped. A compiler server that a build left behind looks the same.
+- **The model is told when a process isn't running any more**, with a note at the start of the next message, unless a tool's result has already said so. Only the sessions whose model started the process, or was given it by `start_process`, get the note, also after a restart of the app. A process that the user restarted gets none.
+- **Stopping is always a kill**, of the process and everything it started. On Windows, a job object holds all of it.
+- All of them are stopped when the app closes, without asking. On Windows this also holds if the app crashes. On Linux and macOS, a crash leaves them running.
+- Deleting a session stops those that run in its scratch directory. Others that it started go on.
+- The last 100,000 characters of the output are kept in memory for the page, of which the model gets the last 12,000. The output also goes to files, which the model can search (see [Storage](#storage)).
 
 `run_command` is for things that finish. It times out after 60 seconds by default, and 10 minutes at most, so its description sends anything with a window or a watcher to `start_process`.
 
@@ -197,14 +204,17 @@ Everything is plain JSON and ordinary files, in the user's local app data folder
 ```
 settings.json                server, permissions, allowed prefixes, shell, system prompt
 raccacodey.lock              held while the app runs, so only one copy does
-sessions/<id>/session.json   title, folders, shell, dates
+sessions/<id>/session.json   title, folders, shell, dates, background processes the model believes to be running
 sessions/<id>/chat.json      messages and what the chat showed
 sessions/<id>/scratch/
 sessions/<id>/backups/
+processes/<name>-<n>.txt     output of the background processes
 webview/                     WebView2's own data (Windows)
 ```
 
 `session.json` is separate so the sidebar can be filled without reading whole chats.
+
+Each start of a background process writes to files of its own in `processes/`. A file is full at 10 MB, and only the last two of each start are kept. The folder is emptied when the app starts.
 
 One class decides the root path, because a Microsoft Store package may redirect app data elsewhere. The `RACCACODEY_DATA_DIR` environment variable overrides it for development. The API key is stored as plain text.
 
@@ -228,7 +238,7 @@ Each step ends with something that runs.
 1. **Window and chat** ([plan](plans/2026-12-10-window-and-chat.md)). Connect to a server, saved chats with a sidebar, one working folder, the four read-only tools. Publish for all three platforms, and run on Windows.
 2. **Folders and writing** ([plan](plans/2026-12-10-folders-and-writing.md)). Several folders per session, write tools, file copies, Undo.
 3. **Commands** ([plan](plans/2026-12-10-commands.md)). `run_command`, long output, prefixes, the approval prompt, "ask before edits", the settings page with the editable system prompt.
-4. **Background processes.**
+4. **Background processes** ([plan](plans/2026-12-10-background-processes.md)). `start_process`, `get_process_output` and `stop_process`, the Processes page, notes to the model, and stopping everything a command started.
 5. **Subagent.**
 6. **Finish.** Summarizing and the context size field, theme, icon, first-run polish, a zip per platform.
 
@@ -236,6 +246,7 @@ Installing is a self-contained zip at first. winget, Chocolatey or the Microsoft
 
 ## Risks
 
-- **Processes that outlive their command.** On a timeout or Stop, the process tree is killed, but a process that has lost its parent isn't in it. This happens in Git Bash with its own programs, such as `sleep`.
+- **Processes that outlive their command, on Linux and macOS.** There is no job object there, so only the process tree is killed, and a process that has lost its parent isn't in it. It goes on after a timeout or Stop, and after the app has closed.
+- **Stopping a process can close the browser.** If a background process opens the default browser while it isn't running, the browser is in the job object, and Stop closes it with all its tabs. So does closing the app. This was seen with Chrome. One that was already open isn't affected. The README says so, and nothing is built against it. Servers could be told not to open one.
 - **Linux and macOS.** Only Windows can be tested for now. The other two are published and documented as untested, and neither is called supported until it has been run on a real machine. Problems there will be found late.
 - **WebView2 missing.** Some Windows machines may not have it. PhotinoX can install it automatically, and the app turns that on. It hasn't been tried, because it needs a machine without WebView2.

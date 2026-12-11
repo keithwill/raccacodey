@@ -220,7 +220,7 @@ After step 6, with the Windows publish and a real server:
 
 ## Open risks
 
-- **A browser can be in the job.** `dotnet watch` and other servers can open the default browser. If it wasn't running yet, it may count as started by the process, and stopping would then close it with all its tabs. A program started with `Start-Process` was in the job, but a browser wasn't tried. Try it in step 5, with a browser that isn't in use. If it happens, the servers could be told not to open one.
+- **A browser can be in the job.** `dotnet watch` and other servers can open the default browser. If it wasn't running yet, it counts as started by the process, and stopping closes it with all its tabs. Step 5 tried this with Chrome, and it happened both with `Start-Process` and with `start`. A Chrome that was already open stayed open in step 6. Nothing is built against it, and the README says so. The servers could be told not to open one.
 - **Asking for the output again and again.** A model that waits for a build can use up its 30 round trips with `get_process_output`. If this happens, the tool could get a time to wait.
 - **A kill gives no time to clean up.** A server can lose what it hasn't saved, or leave a lock file behind.
 - **Programs that aren't started directly**, such as Store apps, scheduled tasks or containers, aren't in the job, and go on.

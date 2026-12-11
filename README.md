@@ -3,9 +3,8 @@
 A desktop AI agent for local models. Open it like any other app, give it the URL
 of an OpenAI-compatible server, and chat. It is mainly for coding and small games.
 
-It is at an early stage. For now it can read, search and change your files and run
-commands, but it can't start background processes. [doc/design.md](doc/design.md)
-describes what is planned.
+It is at an early stage. For now it can read, search and change your files, run commands
+and start background processes. [doc/design.md](doc/design.md) describes what is planned.
 
 ## What it does
 
@@ -17,6 +16,8 @@ describes what is planned.
   of each change. [Writing files](#writing-files) says where it can write.
 - **Runs commands**, such as a build or its tests, and asks first unless you have allowed
   them. See [Running commands](#running-commands).
+- **Keeps programs running**, such as a dev server, a watcher or a game, and reads their
+  output. See [Background processes](#background-processes).
 - **Undoes the changes of a turn**, also of an older one. See [Undo](#undo).
 - **Works in a folder you choose** for each chat, before its first message. If that
   folder has an `AGENTS.md`, it is given to the model. Other folders can be added and
@@ -90,12 +91,51 @@ start and the end. All of it, up to 20 MB, is saved in the chat's scratch folder
 model can search it. A command is stopped after 60 seconds, unless the model asks for more,
 up to 10 minutes.
 
-Stop and the time limit end a command and what it started, but not always in Git Bash.
-Programs such as `sleep` can go on there until they end by themselves.
+On Windows, Stop and the time limit end a command and everything it started. What a command
+leaves running when it ends by itself goes on.
 
 **The shell** is PowerShell 7 if it is installed, and otherwise the Windows PowerShell 5.1
 that every Windows has. You can choose one of them or Git Bash in the settings. The Command
 Prompt and the Bash of WSL aren't offered.
+
+## Background processes
+
+A dev server, a watcher or a game doesn't end by itself, so the model starts it in the
+background, under a name, and goes on working. The app asks first as it does for a command,
+and the same saved prefixes count.
+
+**All chats share the processes.** The model can read the output of any of them and stop it,
+whichever chat started it. A name can only be used for one running command at a time.
+
+**Processes**, at the bottom of the sidebar, shows how many are running, and opens a page in
+place of the chat. It lists them with their state, command and folder, and shows the output of
+the one you choose. You can stop and restart them there, and a restart doesn't ask again.
+
+A process can show "Command ended, something it started is still running". This can be a game
+that was started from PowerShell, or only something that a build left behind. Stop ends that
+too.
+
+A process runs until it ends by itself, or until one of these:
+
+- **Stop**, by you or the model.
+- **Deleting a chat** stops the processes that run in its scratch folder. The app names them
+  before you confirm. Others that the chat started go on.
+- **Closing the app** stops all of them, without asking. On Windows, so does a crash.
+
+If a process has ended and the chat that started it doesn't know that yet, your next message
+there tells the model.
+
+Stopping ends a process and everything it started at once, so a program can't save anything
+first. What another program starts for it, such as a container, goes on.
+
+**Stopping can close your browser.** If a process opens the browser while it isn't running,
+as some dev servers do, the browser counts as started by the process, and is closed with all
+its tabs. This was seen with Chrome. To avoid it, open the browser yourself before the process
+does.
+
+The page shows the last 100,000 characters of the output, and the model gets the last 12,000.
+More of it, up to the last 20 MB, is in files that the model can search. The page shows
+their folder. They are deleted the next time the app starts.
 
 ## Undo
 
@@ -106,7 +146,7 @@ changes would be lost.
 
 Undo doesn't cover:
 
-- anything that a command changed
+- anything that a command or a background process changed
 - files in the scratch folder, which is where a chat without a chosen folder works
 - new folders, which stay even if they are empty
 - Undo itself, which can't be undone
@@ -136,7 +176,8 @@ you typed there.
 - An OpenAI-compatible server, such as llama.cpp's, with a model that can use tools.
 
 **Linux and macOS are untested.** The app can be published for both, but has never been
-run on either. Linux needs WebKitGTK 4.1.
+run on either. Linux needs WebKitGTK 4.1. On both, stopping a command or a background process
+can miss some of what it started, and a crash of the app leaves background processes running.
 
 ## Build and publish
 
@@ -164,6 +205,9 @@ Then start `Raccacodey.exe` in that folder. It needs the other files there, abou
 Settings and chats are plain files in `%LOCALAPPDATA%\Raccacodey`. The API key is
 stored there as plain text. Set the environment variable `RACCACODEY_DATA_DIR` to use
 another folder.
+
+The output of background processes is there as plain text, in `processes`, until the next
+start of the app. Any chat can read it.
 
 Each chat's scratch folder and the copies for Undo are there too. **Deleting a chat deletes
 them**, so move anything you want to keep out of the scratch folder first. Files in the
