@@ -106,7 +106,7 @@ internal static class CommandRunner
     /// code into 1. The blank line is for a command that ends with a comment or a backtick. The semicolon
     /// is for one that ends with <c>&amp;&amp;</c> or <c>|</c>: that is then an error in the command,
     /// and nothing runs. Otherwise PowerShell would look for a program named "if".</summary>
-    private static string WrapForPowerShell(string command) =>
+    internal static string WrapForPowerShell(string command) =>
         $$"""
         [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
         {{command}}
