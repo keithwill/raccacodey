@@ -55,8 +55,11 @@ internal sealed record SavedTurn(
     /// <summary>The error of a turn that was still running when it was last saved.</summary>
     public const string InterruptedError = "Interrupted: the app closed before this finished.";
 
-    public static SavedTurn From(ChatTurn turn) =>
-        new(turn.UserMessage, turn.Status, [.. turn.Items.Select(SavedTurnItem.From)], turn.Error, turn.IsUndone);
+    /// <summary>Without text that the model is still writing, because the messages don't have it either.</summary>
+    public static SavedTurn From(ChatTurn turn) => new(
+        turn.UserMessage, turn.Status,
+        [.. turn.Items.Where(item => item is not AssistantTextItem { IsComplete: false }).Select(SavedTurnItem.From)],
+        turn.Error, turn.IsUndone);
 
     public ChatTurn ToTurn()
     {
@@ -90,12 +93,14 @@ internal sealed record SavedTurn(
 [JsonDerivedType(typeof(SavedText), "text")]
 [JsonDerivedType(typeof(SavedReasoning), "reasoning")]
 [JsonDerivedType(typeof(SavedToolCall), "tool")]
+[JsonDerivedType(typeof(SavedUserMessage), "user")]
 internal abstract record SavedTurnItem
 {
     public static SavedTurnItem From(ChatTurnItem item) => item switch
     {
         AssistantTextItem text => new SavedText(text.Text),
         ReasoningItem reasoning => new SavedReasoning(reasoning.Text),
+        UserMessageItem message => new SavedUserMessage(message.Text),
         ToolCallItem call => new SavedToolCall(
             call.CallId, call.ToolName, call.ArgumentsJson, call.State, call.Result, call.Change,
             call.Subagent is { } subagent ? SavedTurn.From(subagent) : null),
@@ -113,6 +118,12 @@ internal sealed record SavedText(string Text) : SavedTurnItem
 internal sealed record SavedReasoning(string Text) : SavedTurnItem
 {
     public override ChatTurnItem ToItem() => new ReasoningItem(Text);
+}
+
+/// <summary>A message that the user sent while the turn was running.</summary>
+internal sealed record SavedUserMessage(string Text) : SavedTurnItem
+{
+    public override ChatTurnItem ToItem() => new UserMessageItem(Text);
 }
 
 /// <param name="Subagent">The work of the subagent that the call started. Null if it started none, and in

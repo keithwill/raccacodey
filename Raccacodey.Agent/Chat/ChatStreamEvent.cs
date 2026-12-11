@@ -25,6 +25,14 @@ public sealed record ReasoningCompleteEvent : ChatStreamEvent
     public static readonly ReasoningCompleteEvent Instance = new();
 }
 
+/// <summary>A pause has cut off the reply, which isn't in the history. Its text and reasoning, since the last
+/// <see cref="ModelRequestStartedEvent"/>, don't count any more. The request is sent again later, and counts
+/// once.</summary>
+public sealed record ReplyDroppedEvent : ChatStreamEvent
+{
+    public static readonly ReplyDroppedEvent Instance = new();
+}
+
 /// <summary>The model has started writing one or more tool calls, which can take a while. Comes
 /// before <see cref="AssistantMessageEvent"/>.</summary>
 public sealed record ToolCallGenerationStartedEvent : ChatStreamEvent

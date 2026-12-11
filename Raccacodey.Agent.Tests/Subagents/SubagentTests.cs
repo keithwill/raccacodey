@@ -49,7 +49,7 @@ public abstract class SubagentTests
         [
             Chats.Tool, new WriteFileTool(), new EditFileTool(), new RunCommandTool(),
             new StartProcessTool { WaitTime = TimeSpan.FromMilliseconds(50) }, new GetProcessOutputTool(),
-            new StopProcessTool(), new RunSubagentTool(),
+            new StopProcessTool(), new RunSubagentTool(), new StopSubagentTool(),
         ];
         Chats.Reload();
         Work = new TemporaryFolder();

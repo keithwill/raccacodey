@@ -6,7 +6,7 @@ using Raccacodey.Agent.Tools;
 namespace Raccacodey.Agent.Subagents;
 
 /// <summary>One subagent of a chat, with messages of its own. It works until it calls <c>subagent_result</c>, forgets
-/// that twice, or is stopped.</summary>
+/// that twice, or is stopped. A message of the user pauses it.</summary>
 internal sealed class SubagentRun
 {
     private const string Reminder =
@@ -15,9 +15,16 @@ internal sealed class SubagentRun
     private readonly ChatSession _session;
     private readonly SubagentResultTool _resultTool = new();
     private readonly AgentLoop _loop;
-    private readonly Func<SubagentQuestion, CancellationToken, Task<bool>> _ask;
+    private readonly Func<SubagentQuestion, CancellationToken, Task<bool?>> _ask;
     private readonly Action<ChatStreamEvent> _report;
     private readonly CancellationTokenSource _stop;
+
+    // Guards the fields up to the empty line, and IsPaused of the turn. The chat's own lock can be held when this one
+    // is taken, but not the other way around.
+    private readonly Lock _gate = new();
+    private bool _hasEnded;
+    private bool _isStoppedByUser;
+    private TaskCompletionSource<string> _interruption = NewInterruption();
 
     // The requests since the start, or since the user let it go on at the limit. The loop counts from zero each time
     // it is started, so it is told how many were made before that.
@@ -29,18 +36,23 @@ internal sealed class SubagentRun
 
     /// <param name="turn">Where the work is shown. Its message is the prompt.</param>
     /// <param name="chatTools">The tools of the chat.</param>
-    /// <param name="ask">Shows the question and waits for the answer, which is whether to go on.</param>
+    /// <param name="ask">Shows the question and waits for the answer, which is whether to go on. Returns null if a
+    /// pause took the question away.</param>
     /// <param name="report">Called after each event is on the turn.</param>
     /// <param name="cancellationToken">Stops the subagent together with the turn of the chat.</param>
     public SubagentRun(
         ChatTurn turn, string systemPrompt, IChatCompletionClient client, ToolSet chatTools, ToolContext toolContext,
-        Func<int> getMaxRoundTrips, Func<SubagentQuestion, CancellationToken, Task<bool>> ask,
+        Func<int> getMaxRoundTrips, Func<SubagentQuestion, CancellationToken, Task<bool?>> ask,
         Action<ChatStreamEvent> report, CancellationToken cancellationToken)
     {
         Turn = turn;
         _session = new ChatSession(systemPrompt);
-        var tools = new ToolSet([.. chatTools.Tools.Where(tool => tool.Name != RunSubagentTool.ToolName), _resultTool]);
-        _loop = new AgentLoop(_session, client, tools, toolContext, () => getMaxRoundTrips() - _earlierRequests);
+        var tools = new ToolSet(
+        [
+            .. chatTools.Tools.Where(tool => tool.Name is not (RunSubagentTool.ToolName or StopSubagentTool.ToolName)),
+            _resultTool,
+        ]);
+        _loop = new AgentLoop(_session, client, tools, toolContext, () => getMaxRoundTrips() - _earlierRequests, Pause);
         _ask = ask;
         _report = report;
         _stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -56,6 +68,48 @@ internal sealed class SubagentRun
 
     public ChatTurn Turn { get; }
 
+    /// <summary>Only for waiting. <see cref="TryInterrupt"/> and <see cref="Resume"/> change it.</summary>
+    public LoopPause Pause { get; } = new();
+
+    /// <summary>Ends with the message of the user that pauses the subagent next. Once the subagent has ended, it
+    /// stays as it is until <see cref="Resume"/>.</summary>
+    public Task<string> Interruption
+    {
+        get { lock (_gate) return _interruption.Task; }
+    }
+
+    /// <summary>Whether <see cref="TryInterrupt"/> would do anything.</summary>
+    public bool IsWorking
+    {
+        get { lock (_gate) return !_hasEnded && !Turn.IsPaused && !_stop.IsCancellationRequested; }
+    }
+
+    /// <summary>Pauses the subagent, and returns at once. Returns false if it isn't working. After true it can still
+    /// end, if a tool is running that ends it.</summary>
+    public bool TryInterrupt(string message)
+    {
+        lock (_gate)
+        {
+            if (!IsWorking) return false;
+            Turn.IsPaused = true;
+            Pause.Pause();
+            _interruption.SetResult(message);
+            return true;
+        }
+    }
+
+    /// <summary>Lets the subagent go on, if it hasn't ended, and gets ready for another
+    /// <see cref="Interruption"/>.</summary>
+    public void Resume()
+    {
+        lock (_gate)
+        {
+            Turn.IsPaused = false;
+            _interruption = NewInterruption();
+            Pause.Resume();
+        }
+    }
+
     /// <summary>Works in a task of its own, which ends once <see cref="Turn"/> has ended. Only call it
     /// once.</summary>
     public Task<SubagentEnd> RunAsync() => Task.Run(async () =>
@@ -66,13 +120,25 @@ internal sealed class SubagentRun
         }
         catch (Exception) when (_stop.IsCancellationRequested)
         {
-            return EndStopped(_error);
+            bool isStoppedByUser;
+            lock (_gate) isStoppedByUser = _isStoppedByUser;
+            return End(isStoppedByUser ? SubagentOutcome.StoppedByUser : SubagentOutcome.Stopped, _error);
         }
     });
 
-    /// <summary>Asks the subagent to stop, and returns at once. Does nothing if it has ended.</summary>
-    // Not Cancel, which would run what is waiting for the token on this thread.
-    public void Stop() => _ = _stop.CancelAsync();
+    /// <summary>Asks the subagent to stop, also while it is paused, and returns at once. Does nothing if it has
+    /// ended.</summary>
+    /// <param name="byUser">Whether the user wants only the subagent to stop.</param>
+    public void Stop(bool byUser)
+    {
+        lock (_gate)
+        {
+            if (_hasEnded || _stop.IsCancellationRequested) return;
+            _isStoppedByUser = byUser;
+            // Not Cancel, which would run what is waiting for the token on this thread.
+            _ = _stop.CancelAsync();
+        }
+    }
 
     private async Task<SubagentEnd> WorkAsync()
     {
@@ -84,12 +150,10 @@ internal sealed class SubagentRun
             switch (end)
             {
                 case LoopEnd.Result:
-                    Turn.Complete(TurnCompletionReason.AssistantReply);
-                    return new SubagentEnd(SubagentOutcome.Result, _resultTool.Result);
+                    return End(SubagentOutcome.Result, _resultTool.Result);
 
                 case LoopEnd.Reply when wasReminded:
-                    Turn.Complete(TurnCompletionReason.AssistantReply);
-                    return new SubagentEnd(SubagentOutcome.NoResult, _lastMessage);
+                    return End(SubagentOutcome.NoResult, _lastMessage);
 
                 case LoopEnd.Reply:
                     wasReminded = true;
@@ -98,8 +162,10 @@ internal sealed class SubagentRun
 
                 default:
                     var error = end == LoopEnd.Error ? _error : null;
-                    if (!await _ask(new SubagentQuestion(error), _stop.Token).ConfigureAwait(false))
-                        return EndStopped(error);
+                    bool? goesOn;
+                    do goesOn = await _ask(new SubagentQuestion(error), _stop.Token).ConfigureAwait(false);
+                    while (goesOn is null);
+                    if (goesOn is false) return End(SubagentOutcome.StoppedByUser, error);
                     if (end == LoopEnd.Limit) _requests = 0;
                     break;
             }
@@ -123,6 +189,9 @@ internal sealed class SubagentRun
                     case ModelRequestStartedEvent:
                         _requests++;
                         break;
+                    case ReplyDroppedEvent:
+                        _requests--;
+                        break;
                     case AssistantMessageEvent message:
                         _error = null;
                         if (!string.IsNullOrWhiteSpace(message.Content)) _lastMessage = message.Content.Trim();
@@ -145,9 +214,22 @@ internal sealed class SubagentRun
         }
     }
 
-    private SubagentEnd EndStopped(string? error)
+    private SubagentEnd End(SubagentOutcome outcome, string? text)
     {
-        Turn.Stop();
-        return new SubagentEnd(SubagentOutcome.Stopped, error);
+        // First, so that no message can interrupt it any more once the turn looks ended.
+        lock (_gate)
+        {
+            _hasEnded = true;
+            Turn.IsPaused = false;
+        }
+        if (outcome is SubagentOutcome.Result or SubagentOutcome.NoResult)
+            Turn.Complete(TurnCompletionReason.AssistantReply);
+        else
+            Turn.Stop();
+        return new SubagentEnd(outcome, text);
     }
+
+    // Otherwise the run of the chat would go on inside TryInterrupt.
+    private static TaskCompletionSource<string> NewInterruption() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

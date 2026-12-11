@@ -53,6 +53,7 @@ internal sealed class FakeChatCompletionClient : IChatCompletionClient
         }
 
         if (reply.Failure is not null) throw reply.Failure;
+        if (reply.Gate is not null) await reply.Gate.WaitAsync(cancellationToken);
         if (reply.Hangs) await Task.Delay(Timeout.Infinite, cancellationToken);
 
         var content = string.Concat(reply.Events.OfType<LlmContentDelta>().Select(delta => delta.Text));
@@ -62,8 +63,10 @@ internal sealed class FakeChatCompletionClient : IChatCompletionClient
 
 internal sealed record RecordedRequest(IReadOnlyList<ChatMessage> Messages, IReadOnlyList<ChatTool> Tools);
 
+/// <param name="Gate">What the reply waits for after its events.</param>
 internal sealed record ScriptedReply(
     IReadOnlyList<LlmStreamEvent> Events,
     IReadOnlyList<LlmToolCallRequest>? ToolCalls = null,
     Exception? Failure = null,
-    bool Hangs = false);
+    bool Hangs = false,
+    Task? Gate = null);

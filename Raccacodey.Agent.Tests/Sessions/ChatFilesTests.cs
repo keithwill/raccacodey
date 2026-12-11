@@ -164,7 +164,7 @@ public class ChatFilesTests
         Assert.That(loaded.Turns[0].Error, Is.EqualTo(SavedTurn.InterruptedError));
         Assert.That(Calls(loaded).Single().State, Is.EqualTo(ToolCallState.Failed));
         var change = Changes(loaded).Single()!;
-        Assert.That(change, Is.EqualTo(new FileChange(RealPath.Resolve(path).Path!, change.Copy, null, IsFinished: false)));
+        Assert.That(change, Is.EqualTo(new FileChange(RealPath.Resolve(path).Path!, change.Copy, null, IsFinished: false, Number: 1)));
         Assert.That(change.Copy is null ? null : ReadCopy(change), Is.EqualTo(exists ? "old" : null));
     }
 

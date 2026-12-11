@@ -38,15 +38,25 @@ public abstract class UserQuestion<TAnswer> : UserQuestion
         _answer.SetResult(answer);
     }
 
+    /// <summary>Throws if it is cancelled before there is an answer. No answer counts after that.</summary>
     internal async Task<TAnswer> WaitAsync(CancellationToken cancellationToken)
     {
         try
         {
             return await _answer.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        finally
+        catch (OperationCanceledException)
         {
-            lock (_gate) _isClosed = true;
+            lock (_gate)
+            {
+                if (!_isClosed)
+                {
+                    _isClosed = true;
+                    throw;
+                }
+            }
+            // The answer came first, and only this wait was too slow to see it.
+            return await _answer.Task.ConfigureAwait(false);
         }
     }
 }

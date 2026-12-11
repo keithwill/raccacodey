@@ -56,7 +56,7 @@ public class SubagentPromptTests : SubagentTests
         var ofMain = Main.Requests[0].Tools.Select(tool => tool.Name).ToList();
         Assert.That(ofMain, Does.Contain("run_subagent").And.Not.Contain("subagent_result"));
         Assert.That(Sub.Requests[0].Tools.Select(tool => tool.Name),
-            Is.EqualTo(ofMain.Where(name => name != "run_subagent").Append("subagent_result")));
+            Is.EqualTo(ofMain.Where(name => name is not ("run_subagent" or "stop_subagent")).Append("subagent_result")));
         foreach (var tool in Main.Requests[0].Tools.Concat(Sub.Requests[0].Tools))
         {
             using var schema = JsonDocument.Parse(tool.ParametersJsonSchema);

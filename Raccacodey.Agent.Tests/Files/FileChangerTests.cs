@@ -20,7 +20,7 @@ public class FileChangerTests
     private TurnAllowance _allowance = null!;
     private bool _asksBeforeEdits;
     private List<string> _askedAboutEdits = null!;
-    private Func<bool> _answerEdit = null!;
+    private Func<bool?> _answerEdit = null!;
     private SemaphoreSlim _gate = null!;
     private FileChanger _files = null!;
 
@@ -46,10 +46,10 @@ public class FileChangerTests
         _gate = new SemaphoreSlim(1, 1);
         _files = new FileChanger(
             _scratch, data, _backups, () => _folders, _allowance, () => _asksBeforeEdits,
-            (path, token) =>
+            async (path, token) =>
             {
                 _asked.Add(path);
-                return _answer(path, token);
+                return await _answer(path, token);
             },
             (path, _) =>
             {
@@ -298,7 +298,7 @@ public class FileChangerTests
     {
         var folder = Directory.CreateDirectory(Path.Combine(_temporary.Path, "outside")).FullName;
         var elsewhere = Directory.CreateDirectory(Path.Combine(_temporary.Path, "elsewhere")).FullName;
-        _allowance.Folders.Add(Real(folder));
+        _allowance.AddFolder(Real(folder));
         using var link = new FolderLink(Path.Combine(folder, "link"), elsewhere);
 
         Assert.That(await WriteAsync(Path.Combine(link.Path, "a.txt"), "new"), Does.Contain("didn't allow it"));
@@ -312,7 +312,7 @@ public class FileChangerTests
     {
         var folder = Path.Combine(_temporary.Path, "outside");
         var elsewhere = Directory.CreateDirectory(Path.Combine(_temporary.Path, "elsewhere")).FullName;
-        _allowance.Folders.Add(Path.Combine(Real(_temporary.Path), "outside"));
+        _allowance.AddFolder(Path.Combine(Real(_temporary.Path), "outside"));
         using var link = new FolderLink(folder, elsewhere);
 
         Assert.That(await WriteAsync(Path.Combine(folder, "a.txt"), "new"), Does.Contain("didn't allow it"));
@@ -356,6 +356,24 @@ public class FileChangerTests
 
         Assert.That(_askedAboutEdits, Is.EqualTo(new[] { Real(path), Real(path), Real(path) }));
         Assert.That(_asked, Is.Empty);
+    }
+
+    [Test]
+    public async Task AskBeforeEdits_AQuestionThatIsTakenAwayIsOnlyAskedAgainIfItIsStillNeeded([Values] bool isNeeded)
+    {
+        _asksBeforeEdits = true;
+        _answerEdit = () =>
+        {
+            if (_askedAboutEdits.Count > 1) return false;
+            // As if the user had allowed it for the main model meanwhile.
+            _allowance.Edits = !isNeeded;
+            return null;
+        };
+
+        var error = await WriteAsync(Path.Combine(_work, "a.txt"), "new");
+
+        Assert.That(error, isNeeded ? Does.Contain("didn't allow it") : Is.Null);
+        Assert.That(_askedAboutEdits, Has.Count.EqualTo(isNeeded ? 2 : 1));
     }
 
     [Test]

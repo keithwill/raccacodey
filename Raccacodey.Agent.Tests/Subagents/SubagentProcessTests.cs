@@ -142,6 +142,28 @@ public class SubagentProcessTests : SubagentTests
     }
 
     [Test]
+    public async Task ProcessThatTheMainModelStoppedDuringAPause_LeavesNoNote()
+    {
+        await StartByMainAsync(Wait);
+        Call(Sub, "stop_process", new { name = "web" });
+        Start(Sub, Wait);
+        Sub.EnqueueHanging();
+        Call(Sub, "get_process_output", new { name = "web" });
+        CallResult();
+        Call(Main, "run_subagent", new { prompt = Prompt });
+        Call(Main, "stop_process", new { name = "web" });
+        Main.EnqueueText("Stopped.").EnqueueText("ok");
+        var sending = Chat.SendAsync("two");
+        await UntilAsync(() => Sub.Requests.Count == 3);
+
+        Assert.That(Chat.Interrupt("Stop web"), Is.True);
+        await sending;
+
+        Assert.That(Card.Result, Is.EqualTo("It is there."));
+        Assert.That(await SendAsync("three"), Is.EqualTo("three"), "It knows about the name, and so about both");
+    }
+
+    [Test]
     public async Task ProcessThatWasLeftRunningUnderTheNameOfOneOfTheChat_IsInTheResult()
     {
         using var programs = new SlowPrograms(Shell.IsPowerShell);

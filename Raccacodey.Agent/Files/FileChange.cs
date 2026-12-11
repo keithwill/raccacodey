@@ -11,9 +11,12 @@ namespace Raccacodey.Agent.Files;
 /// <paramref name="IsFinished"/>.</param>
 /// <param name="IsFinished">False while the file is being changed, and for good if that failed partway or
 /// the app ended. The file can then be as it was, as it should be, or neither.</param>
+/// <param name="Number">Counts up within a turn of the chat and its subagents. Null in chats from before there were
+/// numbers, and until the chat has recorded the change.</param>
 // A null is written out, because a file read back must have every property.
 public sealed record FileChange(
     string Path,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Copy,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? After,
-    bool IsFinished);
+    bool IsFinished,
+    int? Number = null);

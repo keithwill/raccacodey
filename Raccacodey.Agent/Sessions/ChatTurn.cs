@@ -13,6 +13,8 @@ public sealed class ChatTurn
 {
     private readonly Lock _gate = new();
     private readonly List<ChatTurnItem> _items = [];
+    // Where the items of the current reply start.
+    private int _replyStart;
 
     /// <summary>A turn that is about to run.</summary>
     internal ChatTurn(string userMessage) => UserMessage = userMessage;
@@ -34,6 +36,10 @@ public sealed class ChatTurn
     /// <summary>What the turn is waiting for, if it is running.</summary>
     public TurnActivity Activity { get; internal set; } = TurnActivity.ProcessingPrompt;
 
+    /// <summary>Whether this is the turn of a subagent that is paused while the main model answers the user. A tool
+    /// that was running goes on.</summary>
+    public bool IsPaused { get; internal set; }
+
     /// <summary>Whether the turn can carry on without a new message. A stopped turn can't, because
     /// the history can then end with part of a reply. An undone one can't either.</summary>
     public bool CanContinue => !IsUndone && Status is TurnStatus.RoundTripLimitReached or TurnStatus.Failed;
@@ -54,7 +60,10 @@ public sealed class ChatTurn
     internal TurnAllowance Allowance { get; } = new();
 
     /// <summary>What the turn and its subagents did to files, oldest first.</summary>
-    internal IEnumerable<FileChange> Changes => Items.OfType<ToolCallItem>().SelectMany(call => call.Changes);
+    // Not in the order of the cards, because both can change files while a subagent is paused. Those without a
+    // number are from before there were any, and come first in that order.
+    internal IEnumerable<FileChange> Changes =>
+        Items.OfType<ToolCallItem>().SelectMany(call => call.Changes).OrderBy(change => change.Number);
 
     /// <summary>The last item. Unlike <see cref="Items"/> this copies nothing, which matters because
     /// it is needed for every token.</summary>
@@ -66,6 +75,19 @@ public sealed class ChatTurn
     internal void AddItem(ChatTurnItem item)
     {
         lock (_gate) _items.Add(item);
+    }
+
+    /// <summary>A request is about to be sent, and what is added from now on is the reply to it.</summary>
+    internal void StartReply()
+    {
+        lock (_gate) _replyStart = _items.Count;
+    }
+
+    /// <summary>Removes all text and reasoning since <see cref="StartReply"/>, because the model doesn't have
+    /// it.</summary>
+    internal void DropReply()
+    {
+        lock (_gate) _items.RemoveRange(_replyStart, _items.Count - _replyStart);
     }
 
     /// <summary>The last card with this id that has no result yet. Some servers use the same ids
@@ -198,6 +220,12 @@ public sealed class AssistantTextItem(string text = "") : StreamedTextItem(text)
 /// <summary>The model's reasoning before a reply, which it doesn't get back.</summary>
 public sealed class ReasoningItem(string text = "") : StreamedTextItem(text);
 
+/// <summary>A message that the user sent while the turn was running, which paused its subagent.</summary>
+public sealed class UserMessageItem(string text) : ChatTurnItem
+{
+    public string Text => text;
+}
+
 /// <summary>A tool call and, once it has ended, its result.</summary>
 public sealed class ToolCallItem(string callId, string toolName, string argumentsJson) : ChatTurnItem
 {
@@ -228,7 +256,7 @@ public sealed class ToolCallItem(string callId, string toolName, string argument
     /// <summary>The work of the subagent that the call started. Null if it started none.</summary>
     public ChatTurn? Subagent { get; internal set; }
 
-    /// <summary>What the call did to files, with everything its subagent did, oldest first.</summary>
+    /// <summary>What the call did to files, with everything its subagent did.</summary>
     internal IEnumerable<FileChange> Changes
     {
         get

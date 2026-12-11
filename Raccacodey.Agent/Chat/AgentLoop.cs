@@ -23,12 +23,15 @@ public sealed class AgentLoop
     private readonly ToolSet _tools;
     private readonly ToolContext _toolContext;
     private readonly Func<int> _getMaxRoundTrips;
+    private readonly LoopPause? _pause;
 
     /// <param name="getMaxRoundTrips">How many requests one turn or continuation can make to the model. Asked
     /// before each of them, so that a change counts at once.</param>
+    /// <param name="pause">Can pause the loop before each request and each tool call, and during a request, which
+    /// is then sent again later. A tool that is running goes on. Null if the loop can't be paused.</param>
     public AgentLoop(
         ChatSession session, IChatCompletionClient client, ToolSet tools, ToolContext toolContext,
-        Func<int> getMaxRoundTrips)
+        Func<int> getMaxRoundTrips, LoopPause? pause = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(client);
@@ -41,6 +44,7 @@ public sealed class AgentLoop
         _tools = tools;
         _toolContext = toolContext;
         _getMaxRoundTrips = getMaxRoundTrips;
+        _pause = pause;
     }
 
     /// <summary>Runs a turn for a new message. The message is in the history as soon as this
@@ -69,19 +73,34 @@ public sealed class AgentLoop
         for (var roundTrip = 0; roundTrip < _getMaxRoundTrips(); roundTrip++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var paused = await WaitWhilePausedAsync(cancellationToken).ConfigureAwait(false);
             yield return ModelRequestStartedEvent.Instance;
 
             var content = "";
             IReadOnlyList<LlmToolCallRequest> toolCalls = [];
             var streamed = new StringBuilder();
             var finished = false;
+            var isDropped = false;
 
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, paused);
+            var reply = _client.StreamAsync(_session.Messages, _tools.Definitions, request.Token)
+                .ConfigureAwait(false).GetAsyncEnumerator();
             try
             {
-                await foreach (var ev in _client.StreamAsync(_session.Messages, _tools.Definitions, cancellationToken)
-                                                .ConfigureAwait(false))
+                // Not await foreach, because nothing can be yielded inside a try with a catch.
+                while (true)
                 {
-                    switch (ev)
+                    try
+                    {
+                        if (!await reply.MoveNextAsync()) break;
+                    }
+                    catch (Exception) when (paused.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                    {
+                        isDropped = true;
+                        break;
+                    }
+
+                    switch (reply.Current)
                     {
                         case LlmContentDelta delta:
                             streamed.Append(delta.Text);
@@ -106,7 +125,7 @@ public sealed class AgentLoop
                             break;
                     }
                 }
-                finished = true;
+                finished = !isDropped;
             }
             finally
             {
@@ -114,6 +133,14 @@ public sealed class AgentLoop
                 // server fails, the history stays as it was, so that the request can be repeated.
                 if (!finished && cancellationToken.IsCancellationRequested && streamed.Length > 0)
                     _session.AppendAssistant(streamed.ToString(), []);
+                await reply.DisposeAsync();
+            }
+
+            if (isDropped)
+            {
+                yield return ReplyDroppedEvent.Instance;
+                roundTrip--;
+                continue;
             }
 
             _session.AppendAssistant(content, toolCalls);
@@ -125,14 +152,19 @@ public sealed class AgentLoop
                 yield break;
             }
 
+            string? errorForLaterCalls = null;
             foreach (var call in toolCalls)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                await WaitWhilePausedAsync(cancellationToken).ConfigureAwait(false);
 
                 // Raised before the call is checked, so that every failure has a card in the chat.
                 yield return new ToolCallStartedEvent(call.CallId, call.ToolName, call.ArgumentsJson);
 
-                var result = await RunToolAsync(call, cancellationToken).ConfigureAwait(false);
+                var result = errorForLaterCalls is null
+                    ? await RunToolAsync(call, cancellationToken).ConfigureAwait(false)
+                    : ToolResult.Error(errorForLaterCalls);
+                errorForLaterCalls ??= result.ErrorForLaterCalls;
                 if (_toolContext.Files.TakeNote() is { } note)
                     result = result with { Content = $"{result.Content}\n{note}" };
                 _session.AppendToolResult(call.CallId, result.Content);
@@ -142,6 +174,10 @@ public sealed class AgentLoop
 
         yield return new TurnCompleteEvent(TurnCompletionReason.RoundTripLimitReached);
     }
+
+    /// <summary>Returns the token that the next pause cancels.</summary>
+    private async Task<CancellationToken> WaitWhilePausedAsync(CancellationToken cancellationToken) =>
+        _pause is null ? CancellationToken.None : await _pause.WaitAsync(cancellationToken).ConfigureAwait(false);
 
     private async Task<ToolResult> RunToolAsync(LlmToolCallRequest call, CancellationToken cancellationToken)
     {

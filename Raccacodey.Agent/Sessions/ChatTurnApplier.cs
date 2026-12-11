@@ -11,6 +11,12 @@ internal static class ChatTurnApplier
         switch (ev)
         {
             case ModelRequestStartedEvent:
+                turn.StartReply();
+                turn.Activity = TurnActivity.ProcessingPrompt;
+                break;
+
+            case ReplyDroppedEvent:
+                turn.DropReply();
                 turn.Activity = TurnActivity.ProcessingPrompt;
                 break;
 

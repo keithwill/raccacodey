@@ -339,6 +339,119 @@ public class AgentLoopTests
         Assert.That(History()[^1], Is.EqualTo("Assistant: The answer"));
     }
 
+    // Pausing.
+
+    [TestCase("nothing")]
+    [TestCase("reasoning")]
+    [TestCase("text")]
+    public async Task PauseDuringARequest_DropsTheReplyAndSendsTheRequestAgain(string reply)
+    {
+        LlmStreamEvent[] streamed = reply switch
+        {
+            "nothing" => [],
+            "reasoning" => [new LlmReasoningDelta("hm")],
+            _ => [new LlmReasoningDelta("hm"), LlmReasoningClose.Instance, new LlmContentDelta("The ans")],
+        };
+        var pause = MakeLoopWithPause();
+        // The request counts once.
+        _maxRoundTrips = 1;
+        _llm.EnqueueHanging(streamed).EnqueueText("The answer");
+
+        await using var events = _loop.RunTurnAsync("hi").GetAsyncEnumerator();
+        for (var i = 0; i <= streamed.Length; i++) Assert.That(await events.MoveNextAsync(), Is.True);
+        var next = events.MoveNextAsync().AsTask();
+        pause.Pause();
+        Assert.That(await next, Is.True);
+        Assert.That(events.Current, Is.EqualTo(ReplyDroppedEvent.Instance));
+
+        next = events.MoveNextAsync().AsTask();
+        Assert.That(next.IsCompleted, Is.False);
+        Assert.That(History(), Is.EqualTo(new[] { "System: sys", "User: hi" }));
+        Assert.That(_llm.Requests, Has.Count.EqualTo(1));
+
+        pause.Resume();
+        Assert.That(await next, Is.True);
+        Assert.That(events.Current, Is.EqualTo(ModelRequestStartedEvent.Instance));
+        while (await events.MoveNextAsync() && events.Current is not TurnCompleteEvent) { }
+
+        Assert.That(events.Current, Is.EqualTo(new TurnCompleteEvent(TurnCompletionReason.AssistantReply)));
+        Assert.That(_llm.Requests[1].Messages, Is.EqualTo(_llm.Requests[0].Messages));
+        Assert.That(History(), Is.EqualTo(new[] { "System: sys", "User: hi", "Assistant: The answer" }));
+    }
+
+    [Test]
+    public async Task PauseDuringATool_LetsItEndAndWaitsBeforeTheNext()
+    {
+        var pause = MakeLoopWithPause();
+        var first = new TaskCompletionSource<ToolResult>();
+        _tool.Responder = _ => _tool.Invocations.Count == 1 ? first.Task : Task.FromResult(ToolResult.Ok("second"));
+        _llm.EnqueueToolCalls(
+            new LlmToolCallRequest("c1", "read_file", "{}"), new LlmToolCallRequest("c2", "read_file", "{}"));
+        _llm.EnqueueText("ok");
+
+        await using var events = _loop.RunTurnAsync("hi").GetAsyncEnumerator();
+        while (await events.MoveNextAsync() && events.Current is not ToolCallStartedEvent) { }
+        var next = events.MoveNextAsync().AsTask();
+        pause.Pause();
+        first.SetResult(ToolResult.Ok("first"));
+        Assert.That(await next, Is.True);
+        Assert.That(events.Current, Is.EqualTo(new ToolCallResultEvent("c1", "read_file", false, "first")));
+
+        next = events.MoveNextAsync().AsTask();
+        Assert.That(next.IsCompleted, Is.False);
+        pause.Resume();
+        Assert.That(await next, Is.True);
+        Assert.That(events.Current, Is.EqualTo(new ToolCallStartedEvent("c2", "read_file", "{}")));
+        while (await events.MoveNextAsync()) { }
+
+        Assert.That(History()[3..], Is.EqualTo(new[] { "Tool c1: first", "Tool c2: second", "Assistant: ok" }));
+    }
+
+    [Test]
+    public async Task StopDuringAPause_EndsTheTurn()
+    {
+        var pause = MakeLoopWithPause();
+        using var stop = new CancellationTokenSource();
+        pause.Pause();
+
+        await using var events = _loop.RunTurnAsync("hi", cancellationToken: stop.Token).GetAsyncEnumerator();
+        var next = events.MoveNextAsync().AsTask();
+        Assert.That(next.IsCompleted, Is.False);
+        await stop.CancelAsync();
+
+        Assert.That(async () => await next, Throws.InstanceOf<OperationCanceledException>());
+        Assert.That(_llm.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task ToolThatEndsTheCallsOfItsReply_GivesTheLaterOnesAnError()
+    {
+        _tool.Responder = _ => Task.FromResult(ToolResult.Ok("first") with { ErrorForLaterCalls = "Not now." });
+        _llm.EnqueueToolCalls(
+            new LlmToolCallRequest("c1", "read_file", "{}"), new LlmToolCallRequest("c2", "read_file", "{}"),
+            new LlmToolCallRequest("c3", "unknown", "{}"));
+        _llm.EnqueueToolCall("c4", "read_file", "{}").EnqueueText("ok");
+
+        var events = await CollectAsync(_loop.RunTurnAsync("hi"));
+
+        Assert.That(events.OfType<ToolCallResultEvent>(), Is.EqualTo(new[]
+        {
+            new ToolCallResultEvent("c1", "read_file", false, "first"),
+            new ToolCallResultEvent("c2", "read_file", true, "Not now."),
+            new ToolCallResultEvent("c3", "unknown", true, "Not now."),
+            new ToolCallResultEvent("c4", "read_file", false, "first"),
+        }));
+        Assert.That(_tool.Invocations, Has.Count.EqualTo(2));
+        Assert.That(History()[3..6], Is.EqualTo(new[] { "Tool c1: first", "Tool c2: Not now.", "Tool c3: Not now." }));
+    }
+
+    private LoopPause MakeLoopWithPause()
+    {
+        var pause = new LoopPause();
+        _loop = new AgentLoop(_session, _llm, new ToolSet([_tool]), Context, () => _maxRoundTrips, pause);
+        return pause;
+    }
+
     /// <summary>Reads the turn's events, stopping it at the first that matches.</summary>
     private static async Task StopAtAsync(
         Func<CancellationToken, IAsyncEnumerable<ChatStreamEvent>> run, Func<ChatStreamEvent, bool> stopAt)

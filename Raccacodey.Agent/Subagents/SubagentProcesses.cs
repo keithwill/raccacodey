@@ -33,6 +33,10 @@ internal sealed class SubagentProcesses(List<SavedProcess> ofChat)
         _started.Add(process);
     }
 
+    /// <summary>The main model has been told about a process with this name while the subagent was paused, so it
+    /// doesn't believe in an earlier one any more.</summary>
+    public void ForgetReplaced(string name) => _replaced.Remove(name);
+
     /// <summary>The subagent knows that a process isn't running. The main model only needs no note if it never knew
     /// of the process.</summary>
     public void Unfollow(BackgroundProcess process)

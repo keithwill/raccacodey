@@ -35,7 +35,7 @@ public abstract class WriteToolTests : ToolTests
             (path, _) =>
             {
                 Asked.Add(path);
-                return Task.FromResult(WriteAnswer.Refused);
+                return Task.FromResult<WriteAnswer?>(WriteAnswer.Refused);
             },
             (_, _) => throw new InvalidOperationException("The user doesn't want to be asked before edits."),
             change =>
