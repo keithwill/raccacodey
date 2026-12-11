@@ -235,7 +235,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Test `SummarizeAsync`: after a finished, a stopped, a failed and a paused turn, the next message after each, Stop, an error, the switch off, closing the app meanwhile, and `CanSummarize` in each state.
   - Run 3 and 4.
 
-- [ ] **5. On screen**
+- [x] **5. On screen** (ddef1f9)
   - Add the card, the button, the line "Summarizing", the section in the settings, and the tooltip.
   - `ChatTurnView` has to render a turn that has ended while the button's summary is written to it.
   - Change `tools/fake-server.cs`, and list it in its top comment:
