@@ -209,7 +209,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Run 3 and 4.
   - Done when, in the running app, the three cases of the form are right, a saved number shows in the context display, and the first run still works.
 
-- [ ] **2. Count and cut the history**
+- [x] **2. Count and cut the history** (d919b8d)
   - Add the count to `ChatSession`, use it in `LiveChat`, and add `HistoryCut`. Nothing is summarized yet.
   - Unit tests for the count: with and without the server's number, a large result after it, tool definitions, and after replacing messages.
   - Unit tests for the cut: each kind of round first and last, several calls in one reply, a newest round larger than 20%, too little to replace, the message of the turn in a kept round and in a replaced one, a user message as the first kept round, and a second summary after a first.
