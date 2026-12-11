@@ -9,7 +9,7 @@ namespace Raccacodey.Agent.Processes;
 /// <param name="Files">The files with the output, the oldest first. They can also lack the start of it. Empty
 /// until something has been written.</param>
 /// <param name="FileError">Why the output isn't being saved any more, or null if it is.</param>
-internal sealed record OutputSnapshot(string Text, long LeftOut, IReadOnlyList<string> Files, string? FileError);
+public sealed record OutputSnapshot(string Text, long LeftOut, IReadOnlyList<string> Files, string? FileError);
 
 /// <summary>
 /// Collects the output of one background process, which can go on without end. It keeps the last of it in

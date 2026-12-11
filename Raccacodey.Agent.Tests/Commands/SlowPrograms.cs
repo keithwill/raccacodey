@@ -15,17 +15,19 @@ internal sealed class SlowPrograms(bool isPowerShell) : IDisposable
     /// <summary>Starts one whose parent ends at once, and goes on.</summary>
     public string LeaveBehind => isPowerShell ? $"cmd /c 'start /b {Ping} > nul'" : $"(sleep 60.{_number} &)";
 
+    /// <summary>A program with a window, which stays open. PowerShell doesn't wait for it.</summary>
+    public string Window => $"winver {_number}";
+
     private string Ping => $"ping -n 61 -w {_number} 127.0.0.1";
 
     /// <summary>The ids of those that are running, without the shells that have the number in their command.</summary>
     public int[] FindRunning()
     {
-        var name = isPowerShell ? "ping.exe" : "sleep.exe";
         var start = new ProcessStartInfo("powershell.exe") { RedirectStandardOutput = true, CreateNoWindow = true };
         string[] arguments =
         [
             "-NoProfile", "-NonInteractive", "-Command",
-            $"(Get-CimInstance Win32_Process -Filter \"Name='{name}' AND CommandLine LIKE '%{_number}%'\").ProcessId",
+            $"(Get-CimInstance Win32_Process -Filter \"(Name='ping.exe' OR Name='sleep.exe' OR Name='winver.exe') AND CommandLine LIKE '%{_number}%'\").ProcessId",
         ];
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
 
@@ -40,7 +42,9 @@ internal sealed class SlowPrograms(bool isPowerShell) : IDisposable
     public void WaitForRunning(int count) =>
         Assert.That(() => FindRunning(), Has.Length.EqualTo(count).After(20_000, 100));
 
-    public void Dispose()
+    public void Dispose() => EndAll();
+
+    public void EndAll()
     {
         foreach (var id in FindRunning())
         {
