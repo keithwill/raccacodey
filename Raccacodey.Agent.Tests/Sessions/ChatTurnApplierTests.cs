@@ -134,5 +134,5 @@ public class ChatTurnApplierTests
 
     private static AssistantMessageEvent Message(string content, params LlmToolCallRequest[] calls) => new(content, calls);
 
-    private string[] Describe() => TestChats.Describe(_turn);
+    private string[] Describe() => TurnText.Describe(_turn);
 }

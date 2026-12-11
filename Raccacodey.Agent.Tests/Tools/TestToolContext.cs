@@ -1,7 +1,6 @@
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Processes;
-using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tools;
 
 namespace Raccacodey.Agent.Tests.Tools;
@@ -17,9 +16,9 @@ internal static class TestToolContext
         files ?? new NoFileChanger(),
         new Shell(ShellKind.Sh, "none", "none"),
         new NoCommands(),
-        // Doesn't touch the disk, because there is no such folder.
+        // Without a manager, because creating one looks for old output on the disk.
         new ProcessAccess(
-            new ProcessManager(new AppPaths(Path.Combine(workingFolder, "no data"))),
+            null!,
             (_, _) => throw new InvalidOperationException("This tool shouldn't start processes."),
             _ => throw new InvalidOperationException("This tool shouldn't use processes.")),
         _ => throw new InvalidOperationException("This tool shouldn't report output."));

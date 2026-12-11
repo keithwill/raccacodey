@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Raccacodey.Agent.Tests" />
+    <InternalsVisibleTo Include="Raccacodey.Agent.IntegrationTests" />
   </ItemGroup>
 
   <ItemGroup>

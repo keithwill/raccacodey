@@ -26,7 +26,8 @@ The agent uses git through `run_command`, like any other program.
 |---|---|
 | `Raccacodey.Agent` | The engine: agent loop, LLM client, tools, permissions, sessions, storage. No UI. |
 | `Raccacodey.App` | Blazor components and the PhotinoX window. Produces the executable. |
-| `Raccacodey.Agent.Tests` | NUnit tests for the engine. |
+| `Raccacodey.Agent.Tests` | NUnit unit tests for the engine, without files, processes or waiting. |
+| `Raccacodey.Agent.IntegrationTests` | NUnit tests with real files, shells and processes. `dotnet test` only runs them when the project is named. |
 
 .NET 10, with `PhotinoX.Blazor` (the package `HH.Shell` uses) and MudBlazor. A throwaway app showed the two work together on Windows.
 

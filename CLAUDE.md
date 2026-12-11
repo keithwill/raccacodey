@@ -8,7 +8,7 @@ building it are in `doc/plans/`.
 
 ```sh
 dotnet build                           # builds Raccacodey.slnx
-dotnet test                            # NUnit
+dotnet test                            # only the unit tests, in seconds
 dotnet run --project Raccacodey.App
 ```
 
@@ -22,7 +22,45 @@ All target `net10.0` with nullable and implicit usings on.
 |---|---|
 | `Raccacodey.Agent` | The engine. No UI. Logic goes here so it can be tested. |
 | `Raccacodey.App` | Blazor components (MudBlazor), the window and wiring. Builds `Raccacodey.exe`. |
-| `Raccacodey.Agent.Tests` | NUnit tests for the engine, which makes its internals visible to them. |
+| `Raccacodey.Agent.Tests` | NUnit unit tests for the engine. Run them with every change. |
+| `Raccacodey.Agent.IntegrationTests` | NUnit tests with real files, shells and processes. Only run them when a trigger below applies. |
+
+The engine makes its internals visible to both test projects.
+
+## Tests
+
+A unit test uses no files or folders, processes, console, network or windows, and doesn't
+wait for time to pass. Anything that does is an integration test. A fake that waits until
+it is cancelled is fine. Working with paths as text is fine too.
+
+`dotnet build` builds the integration tests, but `dotnet test` doesn't run them unless
+their project is named. Don't run them by default. The triggers are:
+
+| When this changes in the engine | Run | Takes about |
+|---|---|---|
+| `CommandSplitter` | 1 | 1 min |
+| The rest of `Commands/` that finds or runs shells or keeps their output, or `Processes/` | 2 | 4 min |
+| `Sessions/`, `Subagents/`, `CommandApprover` or `CommandQuestion` | 3 | 40 s |
+| `Files/`, `Storage/`, `Tools/` or `SystemPrompt` | 4 | 20 s |
+| `ServerProbe` | 5 | 5 s |
+| A version is about to be published | all, without a filter | 5 min |
+
+```sh
+# 1
+dotnet test Raccacodey.Agent.IntegrationTests --filter "FullyQualifiedName~CommandSplitterShellTests"
+# 2
+dotnet test Raccacodey.Agent.IntegrationTests --filter "(FullyQualifiedName~.Commands.|FullyQualifiedName~.Processes.)&Name!~ProgramWithAWindow"
+# 3
+dotnet test Raccacodey.Agent.IntegrationTests --filter "FullyQualifiedName~.Sessions.|FullyQualifiedName~.Subagents."
+# 4
+dotnet test Raccacodey.Agent.IntegrationTests --filter "FullyQualifiedName~.Files.|FullyQualifiedName~.Storage.|FullyQualifiedName~.Tools.|FullyQualifiedName~.Chat."
+# 5
+dotnet test Raccacodey.Agent.IntegrationTests --filter "FullyQualifiedName~ServerProbeConnectionTests"
+```
+
+The splitter decides which commands run without asking, and only its integration tests
+compare it with real shells, so never skip those. `ProgramWithAWindow` opens windows on the
+desktop, so number 2 leaves it out. It runs before publishing.
 
 ## Data folder
 

@@ -1,9 +1,9 @@
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Storage;
-using Raccacodey.Agent.Tests.Storage;
 
 namespace Raccacodey.Agent.Tests.Files;
 
+/// <summary>Only compares paths. <c>WriteRulesLinkTests</c> has the links on a real disk.</summary>
 public class WriteRulesTests
 {
     private static readonly string Root = Path.GetPathRoot(Path.GetTempPath())!;
@@ -107,29 +107,6 @@ public class WriteRulesTests
 
         Assert.That(Check(file, Home), Is.EqualTo(WriteAccess.Refused));
     }
-
-    [Test]
-    public void LinksAreCheckedByWhereTheyLead()
-    {
-        using var temporary = new TemporaryFolder();
-        var real = Path.Combine(temporary.Path, "real");
-        var outside = Path.Combine(temporary.Path, "outside");
-        Directory.CreateDirectory(real);
-        Directory.CreateDirectory(outside);
-        using var folder = new FolderLink(Path.Combine(temporary.Path, "folder"), real);
-        using var escape = new FolderLink(Path.Combine(real, "escape"), outside);
-
-        Assert.Multiple(() =>
-        {
-            // The chat's folder is itself a link.
-            Assert.That(CheckReal(Path.Combine(folder.Path, "a.txt"), folder.Path), Is.EqualTo(WriteAccess.Folder));
-            Assert.That(CheckReal(Path.Combine(real, "a.txt"), folder.Path), Is.EqualTo(WriteAccess.Folder));
-            Assert.That(CheckReal(Path.Combine(folder.Path, "escape", "a.txt"), folder.Path), Is.EqualTo(WriteAccess.Ask));
-        });
-    }
-
-    private static WriteAccess CheckReal(string path, string folder) =>
-        Check(RealPath.Resolve(path).Path!, RealPath.Resolve(folder).Path!);
 
     private static WriteAccess Check(string path, params string[] folders) =>
         WriteRules.Check(path, Paths.ScratchFolder(Chat), Paths.Root, folders);

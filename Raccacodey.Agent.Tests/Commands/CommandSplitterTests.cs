@@ -3,7 +3,7 @@ using Raccacodey.Agent.Commands;
 namespace Raccacodey.Agent.Tests.Commands;
 
 /// <summary>Every rule of the splitter, and the examples of the design and the plan.
-/// <see cref="CommandSplitterShellTests"/> compares the same commands with the real shells.</summary>
+/// <c>CommandSplitterShellTests</c> compares the same commands with the real shells.</summary>
 internal class CommandSplitterTests
 {
     // The parts are divided by " / " and their words by a caret.

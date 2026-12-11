@@ -1,17 +1,11 @@
 using Raccacodey.Agent.Commands;
-using Raccacodey.Agent.Tests.Storage;
 
 namespace Raccacodey.Agent.Tests.Commands;
 
 public class TerminalTextTests
 {
-    private TemporaryFolder _folder = null!;
-
-    [SetUp]
-    public void SetUp() => _folder = new TemporaryFolder();
-
-    [TearDown]
-    public void TearDown() => _folder.Dispose();
+    /// <summary>Is never made, because only output above <see cref="CommandOutput.MaxWholeLength"/> is saved.</summary>
+    private static readonly string NoFolder = Path.Combine(Path.GetTempPath(), "raccacodey-no-such-folder");
 
     [TestCase("a\r\nb\n\nc", "a\nb\n\nc")]
     [TestCase("a\r\r\nb", "a\nb")]
@@ -57,7 +51,7 @@ public class TerminalTextTests
     [Test]
     public void TwoStreamsDoNotShareLines()
     {
-        var output = new CommandOutput(_folder.Path);
+        var output = new CommandOutput(NoFolder);
         var first = new TerminalText(output.Append);
         var second = new TerminalText(output.Append);
 
@@ -72,7 +66,7 @@ public class TerminalTextTests
 
     private string Read(IEnumerable<string> chunks)
     {
-        var output = new CommandOutput(_folder.Path);
+        var output = new CommandOutput(NoFolder);
         var text = new TerminalText(output.Append);
         foreach (var chunk in chunks) text.Append(chunk);
         text.Complete();

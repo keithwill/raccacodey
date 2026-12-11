@@ -229,6 +229,14 @@ dotnet test
 dotnet run --project Raccacodey.App
 ```
 
+`dotnet test` only runs the fast unit tests. Before publishing a version, also run the
+integration tests. They use real files, shells and processes, take about five minutes and
+open a few windows:
+
+```sh
+dotnet test Raccacodey.Agent.IntegrationTests
+```
+
 To make a copy that runs without .NET installed, publish it to a folder outside the
 repository:
 
