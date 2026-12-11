@@ -185,7 +185,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Test a program that outlives its shell: it is left running, can be stopped, and makes way for a new start. On Windows use a program with a window, such as `winver`, from PowerShell, and end it in every case.
   - Test `StopAllAsync` with several processes, a start after it, and the folder being emptied at the start, also with a file in use.
 
-- [ ] **4. The tools and the notes**
+- [x] **4. The tools and the notes** (b7d1d81)
   - Add the three tools, `ToolContext.Processes`, `processes` in `session.json` and the notes, and stopping when a chat is deleted. Change the description and the timeout error of `run_command`. Don't register the tools in `Program.cs` yet, because there is no page to stop a process.
   - Test the tools: each answer to the question, a covered command, no question if it is already running or the name is taken, a name that was taken while the question was open, a command that fails within 3 seconds, one that goes on, long output, no processes, an unknown name, and Stop while waiting.
   - Test the notes: each of the three, a process that another chat stopped, a restarted one, no note after a tool has said it, a note only once, a chat from step 3, and that the notes aren't in the title or the shown message.
