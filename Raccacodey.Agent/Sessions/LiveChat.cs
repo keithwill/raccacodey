@@ -48,8 +48,14 @@ public sealed class LiveChat
     // From its start until the main model has been told how it ended. Only the run sets it.
     private ActiveSubagent? _subagent;
     private int _contextTokens;
-    private int? _maxContextTokens;
+    // The server that the run uses. Null between runs.
+    private ServerSettings? _runServer;
+    // What the server last said about its context size. Null until then, and if it doesn't say.
+    private int? _reportedContextSize;
     private ServerSettings? _contextSizeServer;
+    // The questions about it are numbered, so that a late answer can't replace a newer one.
+    private int _contextSizeQuestions;
+    private int _answeredContextSizeQuestion;
     private string? _saveError;
 
     // Held while saving, because writes to the same file must not overlap. Taken before _gate.
@@ -158,11 +164,11 @@ public sealed class LiveChat
         get { lock (_gate) return _contextTokens; }
     }
 
-    /// <summary>The size of the model's context. Null when the server doesn't say, and until the first
-    /// message is sent after the chat was opened.</summary>
+    /// <summary>The size of the model's context: what the server last reported, or else what the user
+    /// entered. The server is asked in every run. Null when neither is known.</summary>
     public int? MaxContextTokens
     {
-        get { lock (_gate) return _maxContextTokens; }
+        get { lock (_gate) return GetContextSize(); }
     }
 
     /// <summary>Why the chat couldn't be saved the last time. Null when it is saved.</summary>
@@ -442,6 +448,7 @@ public sealed class LiveChat
                 run, turn,
                 new ProcessAccess(_dependencies.Processes, (process, _) => FollowProcess(process), UnfollowProcess),
                 new SubagentAccess((prompt, token) => RunSubagentAsync(run, prompt, token), StopSubagentAsync));
+            lock (_gate) _runServer = server;
             _ = FindContextSizeAsync(server);
 
             completion = await RunLoopAsync(_session, run, context, cancellationToken).ConfigureAwait(false);
@@ -471,7 +478,11 @@ public sealed class LiveChat
         SaveMessages();
 
         // Only now, because the next run changes the turn that was being saved.
-        lock (_gate) _isRunning = false;
+        lock (_gate)
+        {
+            _isRunning = false;
+            _runServer = null;
+        }
         RaiseListItemChanged();
     }
 
@@ -940,24 +951,38 @@ public sealed class LiveChat
         Changed?.Invoke();
     }
 
-    /// <summary>Asks the server for its context size, unless it has already said.</summary>
+    /// <summary>Asks the server for its context size. The last answer of the same server counts until the new one is
+    /// there.</summary>
     private async Task FindContextSizeAsync(ServerSettings server)
     {
+        int question;
         lock (_gate)
         {
-            if (server != _contextSizeServer) _maxContextTokens = null;
+            if (!server.IsSameServer(_contextSizeServer)) _reportedContextSize = null;
             _contextSizeServer = server;
-            if (_maxContextTokens is not null) return;
+            question = ++_contextSizeQuestions;
         }
 
         var size = await _dependencies.GetContextSize(server).ConfigureAwait(false);
         lock (_gate)
         {
-            // The settings can have changed in the meantime.
-            if (size is null || server != _contextSizeServer) return;
-            _maxContextTokens = size;
+            // A later run can have asked another server in the meantime, or already have an answer.
+            if (!server.IsSameServer(_contextSizeServer) || question < _answeredContextSizeQuestion) return;
+            _answeredContextSizeQuestion = question;
+            _reportedContextSize = size;
         }
         Changed?.Invoke();
+    }
+
+    /// <summary>The caller holds the lock.</summary>
+    private int? GetContextSize()
+    {
+        var current = _dependencies.GetSettings().Server;
+        // A run goes on with its server when the user chooses another one.
+        if ((_runServer ?? current) is not { } server) return null;
+        if (_reportedContextSize is { } reported && server.IsSameServer(_contextSizeServer)) return reported;
+        // A number that was entered during the run counts at once.
+        return (server.IsSameServer(current) ? current! : server).GetContextSize();
     }
 
     private void UpdateContextTokens()

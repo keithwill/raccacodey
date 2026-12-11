@@ -22,16 +22,27 @@
 
     @if (_result is { Success: true } connected)
     {
-        <MudAlert Severity="Severity.Success" Class="server-message">Connected to @connected.Url.</MudAlert>
+        <MudAlert Severity="Severity.Success" Class="server-message">
+            Connected to @connected.Url.@(Answer?.Size is { } size ? $" Its context has {size:N0} tokens." : null)
+        </MudAlert>
     }
     else if (_result is { } failed)
     {
         <MudAlert Severity="Severity.Error" Class="server-message">@failed.Error</MudAlert>
     }
 
-    <MudAutocomplete T="string" @bind-Value="_model" SearchFunc="FindModelsAsync" CoerceValue="true" Strict="false"
+    <MudAutocomplete T="string" Value="_model" ValueChanged="SetModelAsync" SearchFunc="FindModelsAsync" CoerceValue="true" Strict="false"
                      MaxItems="null" ResetValueOnEmptyText="true" Modal="false"
                      Label="Model" HelperText="@ModelHelp" Variant="Variant.Outlined" spellcheck="false" />
+
+    @if (ShowsContextSize)
+    {
+        @* The key makes a new field, with the last number, after text that isn't one. *@
+        <MudNumericField @key="_contextSizeResets" @ref="_contextSizeField" T="int?" Value="_contextSize" ValueChanged="SetContextSize"
+                         Min="ServerSettings.LowestContextSize" Max="ServerSettings.HighestContextSize" HideSpinButtons="true"
+                         Label="Context size (tokens)" HelperText="The server doesn't say how large its context is. With the right number here, long chats are summarized in time. Can be blank."
+                         Variant="Variant.Outlined" autocomplete="off" />
+    }
 
     @if (_saveError is not null)
     {
@@ -60,6 +71,12 @@
     // What Connect found for the URL and API key in the fields. Null when they have changed since.
     private ConnectResult? _result;
 
+    // The entered size, also while the field isn't shown.
+    private int? _contextSize;
+    private MudNumericField<int?>? _contextSizeField;
+    private int _contextSizeResets;
+    private ContextSizeAnswer? _lastAnswer;
+
     /// <summary>Raised after the settings have been saved.</summary>
     [Parameter] public EventCallback OnSaved { get; set; }
 
@@ -71,7 +88,21 @@
         : null;
 
     /// <summary>What Save would save.</summary>
-    private ServerSettings? Entered => SavableUrl is { } url ? new(url, ApiKey, NullIfBlank(_model)) : null;
+    private ServerSettings? Entered => SavableUrl is { } url
+        // What the server reports wins, so an old number is of no use then.
+        ? new(url, ApiKey, NullIfBlank(_model), Answer?.Size is null ? _contextSize : null)
+        : null;
+
+    /// <summary>What to ask for the context size. Null when not connected.</summary>
+    private ServerSettings? Connected =>
+        _result is { Success: true } connected ? new(connected.Url, ApiKey, NullIfBlank(_model)) : null;
+
+    /// <summary>What the server said about its context size for the model in the field. Null until it has
+    /// answered.</summary>
+    private ContextSizeAnswer? Answer => _lastAnswer is { } answer && answer.Server == Connected ? answer : null;
+
+    private bool ShowsContextSize =>
+        Answer is { } answer ? answer.Size is null : _contextSize is not null || _saved?.ContextSize is not null;
 
     private string? ApiKey => NullIfBlank(_apiKey);
 
@@ -91,6 +122,7 @@
         _url = _saved?.Url ?? "";
         _apiKey = _saved?.ApiKey ?? "";
         _model = _saved?.Model;
+        _contextSize = _saved?.GetContextSize();
     }
 
     private void SetUrl(string? url)
@@ -103,6 +135,21 @@
     {
         _apiKey = apiKey ?? "";
         _result = null;
+    }
+
+    private async Task SetModelAsync(string? model)
+    {
+        var before = Connected;
+        _model = model;
+        // Some servers have a size for each model.
+        if (Connected != before) await FindContextSizeAsync();
+    }
+
+    private void SetContextSize(int? size)
+    {
+        // Text that isn't a whole number comes as null too, but must not clear the number.
+        if (size is null && _contextSizeField?.ConversionError == true) _contextSizeResets++;
+        else _contextSize = size;
     }
 
     private async Task ConnectAsync()
@@ -124,6 +171,26 @@
         finally
         {
             _connecting = false;
+        }
+        await FindContextSizeAsync();
+    }
+
+    /// <summary>Asks the connected server for its context size. This can take a while, so the form can be used
+    /// meanwhile.</summary>
+    private async Task FindContextSizeAsync()
+    {
+        if (Connected is not { } server || _closed.IsCancellationRequested) return;
+
+        StateHasChanged();
+        try
+        {
+            var size = await Probe.GetContextSizeAsync(server, _closed.Token);
+            // Another model or server can have been chosen meanwhile.
+            if (server == Connected) _lastAnswer = new(server, size);
+        }
+        catch (OperationCanceledException)
+        {
+            // The form was closed.
         }
     }
 
@@ -152,6 +219,7 @@
         // The form stays open in the settings page, so it goes on from here.
         _saved = server;
         _url = server.Url;
+        _contextSize = server.ContextSize;
         _wasSaved = true;
         _saveError = null;
         await OnSaved.InvokeAsync();
@@ -164,4 +232,7 @@
         _closed.Cancel();
         _closed.Dispose();
     }
+
+    /// <param name="Size">Null if the server doesn't say.</param>
+    private sealed record ContextSizeAnswer(ServerSettings Server, int? Size);
 }

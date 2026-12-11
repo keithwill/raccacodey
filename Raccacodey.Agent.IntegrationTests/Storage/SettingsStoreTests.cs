@@ -33,7 +33,7 @@ public class SettingsStoreTests
         var store = new SettingsStore(_paths);
         store.Update(_ => new AppSettings(new ServerSettings("http://old/v1")));
         var settings = new AppSettings(
-            new ServerSettings("http://localhost:8080/v1", "secret", "qwen"), Shell: ShellKind.Sh, SystemPrompt: "Be brief.",
+            new ServerSettings("http://localhost:8080/v1", "secret", "qwen", 16_000), Shell: ShellKind.Sh, SystemPrompt: "Be brief.",
             MaxRoundTrips: 5);
 
         store.Update(_ => settings);
@@ -48,7 +48,7 @@ public class SettingsStoreTests
     public void FileHasTheDocumentedShape()
     {
         new SettingsStore(_paths).Update(_ => new AppSettings(
-            new ServerSettings("http://localhost/v1", "secret", "qwen"),
+            new ServerSettings("http://localhost/v1", "secret", "qwen", 16_000),
             new PermissionSettings(AskBeforeEdits: true, AllowedCommands: ["dotnet build"]),
             ShellKind.GitBash,
             "Be brief.",
@@ -62,6 +62,7 @@ public class SettingsStoreTests
             Assert.That(server.GetProperty("url").GetString(), Is.EqualTo("http://localhost/v1"));
             Assert.That(server.GetProperty("apiKey").GetString(), Is.EqualTo("secret"));
             Assert.That(server.GetProperty("model").GetString(), Is.EqualTo("qwen"));
+            Assert.That(server.GetProperty("contextSize").GetInt32(), Is.EqualTo(16_000));
             Assert.That(permissions.GetProperty("askBeforeEdits").GetBoolean(), Is.True);
             Assert.That(permissions.GetProperty("allowAllCommands").GetBoolean(), Is.False);
             Assert.That(permissions.GetProperty("allowedCommands")[0].GetString(), Is.EqualTo("dotnet build"));
@@ -114,6 +115,33 @@ public class SettingsStoreTests
 
         Assert.That(settings.GetMaxRoundTrips(), Is.EqualTo(expected));
         Assert.That(settings.Server, Is.Not.Null);
+    }
+
+    [Test]
+    public void FileFromBeforeThereWasAContextSize_IsReadAndSavedWithoutOne()
+    {
+        File.WriteAllText(_paths.SettingsFile, """{ "server": { "url": "http://localhost/v1", "model": "qwen" } }""");
+
+        var store = new SettingsStore(_paths);
+
+        Assert.That(store.Current.Server, Is.EqualTo(new ServerSettings("http://localhost/v1", Model: "qwen")));
+        Assert.That(store.Current.Server!.GetContextSize(), Is.Null);
+        store.Update(settings => settings);
+        Assert.That(File.ReadAllText(_paths.SettingsFile), Does.Not.Contain("ontextSize"));
+    }
+
+    [TestCase("-1", 1_000)]
+    [TestCase("16000", 16_000)]
+    [TestCase("20000000", 10_000_000)]
+    [TestCase("99999999999999999999", 10_000_000)]
+    [TestCase("null", null)]
+    public void ContextSizeOfAnEditedFile_CountsAsTheNearestOne(string written, int? expected)
+    {
+        File.WriteAllText(_paths.SettingsFile,
+            $$"""{ "server": { "url": "http://localhost/v1", "contextSize": {{written}} } }""");
+
+        Assert.That(new SettingsStore(_paths).Current.Server?.GetContextSize(), Is.EqualTo(expected));
+        Assert.That(File.Exists(_paths.SettingsFile), Is.True);
     }
 
     [Test]

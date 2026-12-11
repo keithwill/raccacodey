@@ -289,12 +289,108 @@ public class LiveChatTests
         answer.SetResult(8192);
         await UntilAsync(() => _chat.MaxContextTokens == 8192);
         await _chat.SendAsync("two");
-        Assert.That(asked, Is.EqualTo(1));
+        Assert.That(asked, Is.EqualTo(2));
 
         _chats.Settings = new AppSettings(new ServerSettings("http://silent/v1"));
         await _chat.SendAsync("three");
         Assert.That(_chat.MaxContextTokens, Is.Null);
     }
+
+    [Test]
+    public async Task ContextSize_TheReportedOneWinsOverTheEnteredOne()
+    {
+        var answer = new TaskCompletionSource<int?>();
+        _chats.ContextSize = _ => answer.Task;
+        _chats.Settings = new AppSettings(new ServerSettings("http://localhost/v1", ContextSize: 500));
+        _chats.Llm.EnqueueText("a");
+
+        await _chat.SendAsync("one");
+        Assert.That(_chat.MaxContextTokens, Is.EqualTo(1000));
+
+        answer.SetResult(8192);
+        await UntilAsync(() => _chat.MaxContextTokens == 8192);
+
+        // Another number doesn't make it another server.
+        EnterContextSize(16_000);
+        Assert.That(_chat.MaxContextTokens, Is.EqualTo(8192));
+    }
+
+    [Test]
+    public async Task ContextSize_IsTheEnteredOneIfTheServerDoesNotSay()
+    {
+        _chats.Llm.EnqueueText("a");
+        await _chat.SendAsync("one");
+        Assert.That(_chat.MaxContextTokens, Is.Null);
+
+        EnterContextSize(16_000);
+        Assert.That(_chat.MaxContextTokens, Is.EqualTo(16_000));
+
+        // Also before the first message after a restart.
+        _chats.Reload();
+        Assert.That((await _chats.OpenAsync(_chat.Id)).MaxContextTokens, Is.EqualTo(16_000));
+    }
+
+    [Test]
+    public async Task ContextSize_TheLastAnswerCountsUntilTheNextOne()
+    {
+        var answers = new[] { 1, 2, 3, 4 }.Select(_ => new TaskCompletionSource<int?>()).ToArray();
+        var asked = 0;
+        _chats.ContextSize = _ => answers[Interlocked.Increment(ref asked) - 1].Task;
+        _chats.Settings = new AppSettings(new ServerSettings("http://localhost/v1", ContextSize: 16_000));
+        _chats.Llm.EnqueueText("a").EnqueueText("b").EnqueueText("c").EnqueueText("d");
+
+        answers[0].SetResult(8192);
+        await _chat.SendAsync("one");
+        await UntilAsync(() => _chat.MaxContextTokens == 8192);
+
+        await _chat.SendAsync("two");
+        await _chat.SendAsync("three");
+        Assert.That(_chat.MaxContextTokens, Is.EqualTo(8192));
+
+        answers[2].SetResult(4096);
+        await UntilAsync(() => _chat.MaxContextTokens == 4096);
+        // The answer to the second message is late. Its continuation runs before this returns.
+        answers[1].SetResult(2048);
+        Assert.That(_chat.MaxContextTokens, Is.EqualTo(4096));
+
+        // The server was restarted as one that doesn't say.
+        await _chat.SendAsync("four");
+        Assert.That(_chat.MaxContextTokens, Is.EqualTo(4096));
+        answers[3].SetResult(null);
+        await UntilAsync(() => _chat.MaxContextTokens == 16_000);
+    }
+
+    [Test]
+    public async Task ContextSize_BelongsToTheServerOfTheRun()
+    {
+        ServerSettings first = new("http://first/v1", ContextSize: 2000), second = new("http://second/v1", ContextSize: 3000);
+        var late = new TaskCompletionSource<int?>();
+        _chats.ContextSize = server => server.Url == first.Url ? late.Task : Task.FromResult<int?>(null);
+        _chats.Llm.EnqueueHanging().EnqueueText("b");
+
+        _chats.Settings = new AppSettings(first);
+        var sending = _chat.SendAsync("one");
+        await UntilAsync(() => _chats.Llm.Requests.Count == 1);
+
+        // A number that is entered during the run counts, but another server doesn't.
+        EnterContextSize(2500);
+        Assert.That(_chat.MaxContextTokens, Is.EqualTo(2500));
+        _chats.Settings = new AppSettings(second);
+        Assert.That(_chat.MaxContextTokens, Is.EqualTo(2000));
+
+        _chat.Stop();
+        await sending;
+        Assert.That(_chat.MaxContextTokens, Is.EqualTo(3000));
+
+        await _chat.SendAsync("two");
+        late.SetResult(8192);
+        Assert.That(_chat.MaxContextTokens, Is.EqualTo(3000));
+        _chats.Settings = new AppSettings(first);
+        Assert.That(_chat.MaxContextTokens, Is.EqualTo(2000));
+    }
+
+    private void EnterContextSize(int size) =>
+        _chats.Settings = _chats.Settings with { Server = _chats.Settings.Server! with { ContextSize = size } };
 
     [Test]
     public async Task FailedSave_IsShownAndDoesNotStopTheTurn()

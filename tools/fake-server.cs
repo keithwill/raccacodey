@@ -6,6 +6,8 @@
 //
 //   dotnet run tools/fake-server.cs                          listens on http://localhost:8099
 //   dotnet run tools/fake-server.cs -- 8100 --api-key secret another port, and an API key to ask for
+//   dotnet run tools/fake-server.cs -- --context 16000       the context size that it reports, in place of 32768
+//   dotnet run tools/fake-server.cs -- --no-context-size     reports none, like many servers
 //
 // The first of these words found in the last user message decides the reply:
 //
@@ -55,8 +57,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-var apiKeyOption = Array.IndexOf(args, "--api-key");
-var apiKey = apiKeyOption >= 0 && apiKeyOption + 1 < args.Length ? args[apiKeyOption + 1] : null;
+var apiKey = GetOption("--api-key");
+var contextSize = int.TryParse(GetOption("--context"), out var tokens) ? tokens : 32768;
+var reportsContextSize = !args.Contains("--no-context-size");
 var port = args.Length > 0 && int.TryParse(args[0], out var number) ? number : 8099;
 
 // The arguments aren't passed on, so that nothing can change the address it listens on.
@@ -87,7 +90,9 @@ app.MapGet("/v1/models", () => new
 });
 
 // As llama.cpp has it. This is where the app finds the context size.
-app.MapGet("/props", () => new { default_generation_settings = new { n_ctx = 32768 } });
+app.MapGet("/props", () => reportsContextSize
+    ? Results.Json(new { default_generation_settings = new { n_ctx = contextSize } })
+    : Results.NotFound());
 
 app.MapPost("/v1/chat/completions", async (HttpContext context) =>
 {
@@ -230,6 +235,9 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
 await app.StartAsync();
 Log($"Listening on http://localhost:{port}{(apiKey is null ? "" : ", with an API key")}. Ctrl+C stops it.");
 await app.WaitForShutdownAsync();
+
+string? GetOption(string name) =>
+    Array.IndexOf(args, name) is >= 0 and var at && at + 1 < args.Length ? args[at + 1] : null;
 
 static void Log(string text) => Console.WriteLine($"{DateTime.Now:HH:mm:ss} {text}");
 
