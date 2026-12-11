@@ -17,8 +17,27 @@ public sealed class LiveChat
 {
     private const int MaxTitleLength = 60;
 
+    /// <summary>What the error of a full context begins with while summarizing is off. For a subagent, it is only
+    /// this.</summary>
+    internal const string ContextFullError = "The chat is too long for the model's context.";
+
+    /// <summary>What the error of a full context begins with in the chat while summarizing is off.</summary>
+    internal const string ContextFullAdvice =
+        ContextFullError + " Summarize it with the button below the message box, or start a new one.";
+
+    private const string NoServerError = "There is no server to send this to. Add one in the server settings.";
+
+    private const string PausedSubagentFact =
+        "A subagent is paused. It goes on by itself once you have finished your reply. Use stop_subagent if the user "
+        + "wants it to stop.";
+
+    /// <summary>How many of the changed files the facts of a summary name, the last ones that were changed.</summary>
+    private const int MaxChangedFilesInFacts = 30;
+
     private readonly ChatDependencies _dependencies;
     private readonly DateTimeOffset _created;
+    // One for the chat, because it remembers the size of the last request that worked.
+    private readonly ContextSummarizer _summarizer;
 
     // Held only for a moment, and never while raising an event or using the disk. Guards every field
     // below it, apart from those of the run.
@@ -48,8 +67,9 @@ public sealed class LiveChat
     // From its start until the main model has been told how it ended. Only the run sets it.
     private ActiveSubagent? _subagent;
     private int _contextTokens;
-    // The server that the run uses. Null between runs.
+    // The server and the shell that the run uses. Null between runs.
     private ServerSettings? _runServer;
+    private Shell? _runShell;
     // What the server last said about its context size. Null until then, and if it doesn't say.
     private int? _reportedContextSize;
     private ServerSettings? _contextSizeServer;
@@ -71,12 +91,14 @@ public sealed class LiveChat
         _dependencies = dependencies;
         Id = Guid.NewGuid();
         _created = _updated = DateTimeOffset.UtcNow;
+        _summarizer = CreateSummarizer();
     }
 
     /// <summary>A saved chat. Throws if the messages can't be used.</summary>
     internal LiveChat(ChatDependencies dependencies, SavedSession session, SavedChat chat)
     {
         _dependencies = dependencies;
+        _summarizer = CreateSummarizer();
         Id = session.Id;
         _created = session.Created;
         _updated = session.Updated;
@@ -148,6 +170,13 @@ public sealed class LiveChat
     public bool CanContinue
     {
         get { lock (_gate) return GetTurnToContinue() is not null; }
+    }
+
+    /// <summary>Whether <see cref="SummarizeAsync"/> would do anything: the chat isn't running, and there is
+    /// something to replace.</summary>
+    public bool CanSummarize
+    {
+        get { lock (_gate) return CanSummarizeNow(); }
     }
 
     /// <summary>A snapshot of the list. The last turn changes while it runs.</summary>
@@ -250,6 +279,31 @@ public sealed class LiveChat
             _stop = new CancellationTokenSource();
             var token = _stop.Token;
             _run = run = Task.Run(() => RunUndoAsync(turn, replaceable, token), CancellationToken.None);
+        }
+        RaiseListItemChanged();
+        return run;
+    }
+
+    /// <summary>
+    /// Has the model summarize the chat now, as the user asked, and keeps only the newest round. Also works while
+    /// summarizing is off. The summary goes at the end of the last turn, whose status doesn't change. The chat counts
+    /// as running meanwhile, and <see cref="Stop"/> ends it, with the messages as they were. Does nothing unless
+    /// <see cref="CanSummarize"/>.
+    /// </summary>
+    /// <returns>What went wrong, for the user, or null if it has worked or was stopped. The task never
+    /// fails.</returns>
+    public Task<string?> SummarizeAsync()
+    {
+        Task<string?> run;
+        lock (_gate)
+        {
+            if (!CanSummarizeNow()) return Task.FromResult<string?>(null);
+
+            _isRunning = true;
+            _stop = new CancellationTokenSource();
+            var token = _stop.Token;
+            var turn = _turns[^1];
+            _run = run = Task.Run(() => RunSummaryAsync(turn, token), CancellationToken.None);
         }
         RaiseListItemChanged();
         return run;
@@ -441,14 +495,13 @@ public sealed class LiveChat
             Changed?.Invoke();
 
             Directory.CreateDirectory(ScratchFolder);
-            var server = _dependencies.GetSettings().Server
-                ?? throw new InvalidOperationException("There is no server to send this to. Add one in the server settings.");
+            var server = _dependencies.GetSettings().Server ?? throw new InvalidOperationException(NoServerError);
             var run = new TurnRun(turn, workingFolder, shell, _dependencies.CreateClient(server));
             context = CreateToolContext(
                 run, turn,
                 new ProcessAccess(_dependencies.Processes, (process, _) => FollowProcess(process), UnfollowProcess),
                 new SubagentAccess((prompt, token) => RunSubagentAsync(run, prompt, token), StopSubagentAsync));
-            lock (_gate) _runServer = server;
+            lock (_gate) (_runServer, _runShell) = (server, shell);
             _ = FindContextSizeAsync(server);
 
             completion = await RunLoopAsync(_session, run, context, cancellationToken).ConfigureAwait(false);
@@ -459,7 +512,7 @@ public sealed class LiveChat
         }
         catch (Exception ex)
         {
-            error = Describe(ex);
+            error = Describe(ex, IsSummarizingOn() ? null : ContextFullAdvice);
         }
 
         // Before the turn ends, because the subagent is part of it.
@@ -481,9 +534,69 @@ public sealed class LiveChat
         lock (_gate)
         {
             _isRunning = false;
+            (_runServer, _runShell) = (null, null);
+        }
+        RaiseListItemChanged();
+    }
+
+    /// <summary>Lets the model summarize the chat, as the user asked, and puts the summary on the turn.</summary>
+    private async Task<string?> RunSummaryAsync(ChatTurn turn, CancellationToken cancellationToken)
+    {
+        string? error = null;
+        try
+        {
+            var server = _dependencies.GetSettings().Server ?? throw new InvalidOperationException(NoServerError);
+            lock (_gate) _runServer = server;
+            _ = FindContextSizeAsync(server);
+
+            await foreach (var ev in _summarizer
+                               .SummarizeNowAsync(
+                                   _session!, _dependencies.CreateClient(server), _dependencies.Tools.Definitions,
+                                   cancellationToken)
+                               .ConfigureAwait(false))
+            {
+                Apply(turn, ev);
+                UpdateContextTokens();
+                Changed?.Invoke();
+            }
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            // Stopped, and the messages are as they were.
+        }
+        catch (Exception ex)
+        {
+            error = Describe(ex);
+        }
+
+        turn.DropUnfinishedSummary();
+        UpdateContextTokens();
+        lock (_gate)
+        {
+            _isRunning = false;
             _runServer = null;
         }
         RaiseListItemChanged();
+        return error;
+    }
+
+    /// <summary>Puts an event of the loop on a turn. Once a summary is complete, the chat is saved with it, because the
+    /// messages have changed.</summary>
+    private void Apply(ChatTurn turn, ChatStreamEvent ev)
+    {
+        if (ev is not SummaryCompleteEvent)
+        {
+            ChatTurnApplier.Apply(turn, ev);
+            return;
+        }
+
+        // Together, so that no other save can come between them, and chat.json never has the one without the other.
+        lock (_saveGate)
+        {
+            TakeSnapshot();
+            ChatTurnApplier.Apply(turn, ev);
+        }
+        Save(includingChat: true);
     }
 
     /// <summary>Runs the main model until it has ended its reply and there is no subagent left, or until the limit of
@@ -495,7 +608,8 @@ public sealed class LiveChat
         // The loop counts from zero each time it is started, so it is told how many requests were made before that.
         int requests = 0, earlierRequests = 0;
         var loop = new AgentLoop(
-            session, run.Client, _dependencies.Tools, context, () => GetMaxRoundTrips() - earlierRequests);
+            session, run.Client, _dependencies.Tools, context, () => GetMaxRoundTrips() - earlierRequests,
+            summarizer: _summarizer);
         while (true)
         {
             earlierRequests = requests;
@@ -510,11 +624,14 @@ public sealed class LiveChat
                     case ModelRequestStartedEvent:
                         requests++;
                         break;
+                    // It is sent again, and counts once.
+                    case ReplyDroppedEvent:
+                        requests--;
+                        break;
                 }
 
                 // The card of an interrupted subagent stays open, although its tool has returned.
-                if (ev is not ToolCallResultEvent result || !IsOnCardOfSubagent(turn, result))
-                    ChatTurnApplier.Apply(turn, ev);
+                if (ev is not ToolCallResultEvent result || !IsOnCardOfSubagent(turn, result)) Apply(turn, ev);
                 UpdateContextTokens();
                 if (ev is AssistantMessageEvent) TakeSnapshot();
                 if (ev is ToolCallResultEvent) SaveMessages();
@@ -587,9 +704,12 @@ public sealed class LiveChat
             _dependencies.GetSettings().SystemPrompt, run.WorkingFolder, AddedFolders, ScratchFolder, run.Shell.Name,
             isSubagent: true);
         var card = GetRunningCall(run.Turn);
+        var summarizer = new ContextSummarizer(
+            () => MaxContextTokens, IsSummarizingOn, () => prompt,
+            () => GetFacts(run.Shell, turn, processes));
         var subagent = new ActiveSubagent(
             new SubagentRun(
-                turn, systemPrompt, run.Client, _dependencies.Tools, context, GetMaxRoundTrips,
+                turn, systemPrompt, run.Client, _dependencies.Tools, context, GetMaxRoundTrips, summarizer,
                 async (question, token) =>
                     await AskAsync(turn, question, token).ConfigureAwait(false) is (true, var goesOn) ? goesOn : null,
                 ev =>
@@ -792,6 +912,54 @@ public sealed class LiveChat
     }
 
     private int GetMaxRoundTrips() => _dependencies.GetSettings().GetMaxRoundTrips();
+
+    private bool IsSummarizingOn() => _dependencies.GetSettings().SummarizesLongChats;
+
+    /// <summary>The summarizer of the main model. Its message of the turn is that of the last turn.</summary>
+    private ContextSummarizer CreateSummarizer() => new(
+        () => MaxContextTokens, IsSummarizingOn,
+        () =>
+        {
+            lock (_gate) return _turns.LastOrDefault()?.UserMessage;
+        },
+        () =>
+        {
+            Shell shell;
+            lock (_gate) shell = _runShell ?? _dependencies.Shells.Resolve(_shell);
+            return GetFacts(shell, subagentTurn: null, subagentProcesses: null);
+        });
+
+    /// <summary>What the app knows itself, and adds to a summary: the folders, the shell, the processes that are
+    /// running, the files that were changed, and a subagent that is paused.</summary>
+    /// <param name="subagentTurn">The turn of the subagent whose chat is summarized, or null for the main
+    /// model. A subagent only gets its own files and processes.</param>
+    private string[] GetFacts(Shell shell, ChatTurn? subagentTurn, SubagentProcesses? subagentProcesses)
+    {
+        lock (_gate)
+        {
+            List<string> facts = [];
+            string[] folders = [_folder ?? ScratchFolder, .. _addedFolders];
+            facts.Add($"You can write in: {string.Join(", ", folders.Select(ToolPaths.ToForwardSlashes))}");
+            facts.Add($"Commands run in: {shell.Name}");
+
+            var processes = subagentProcesses?.GetRunning()
+                ?? [.. _processes.Where(IsProcessRunning).Select(process => process.Name)];
+            if (processes.Count > 0)
+                facts.Add($"Background processes that are running: {string.Join(", ", processes)}");
+
+            IEnumerable<ChatTurn> turns = subagentTurn is null ? _turns.Where(turn => !turn.IsUndone) : [subagentTurn];
+            var files = turns.SelectMany(turn => turn.Changes).Select(change => change.Path)
+                .Reverse().Distinct(StringComparer.FromComparison(WriteRules.PathComparison))
+                .Take(MaxChangedFilesInFacts).Reverse().Select(GetShownPath).ToList();
+            if (files.Count > 0) facts.Add($"Files changed so far: {string.Join(", ", files)}");
+
+            if (subagentTurn is null && _subagent is not null) facts.Add(PausedSubagentFact);
+            return [.. facts];
+        }
+    }
+
+    private bool IsProcessRunning(SavedProcess process) =>
+        _dependencies.Processes.GetStatus(process.Id) is { State: ProcessState.Running };
 
     private bool AsksBeforeEdits() => _dependencies.GetSettings().Permissions is { AskBeforeEdits: true };
 
@@ -1080,6 +1248,14 @@ public sealed class LiveChat
     private SubagentRun? GetSubagentToInterrupt() =>
         !_isClosed && _subagent is { Run.IsWorking: true } subagent && !_stop!.IsCancellationRequested ? subagent.Run : null;
 
+    /// <summary>Whether the newest round has something before it to replace. The calls without a result aren't closed
+    /// yet, but that doesn't change the rounds.</summary>
+    // Needs _gate.
+    private bool CanSummarizeNow() =>
+        !_isRunning && !_isClosed && _turns.Count > 0 && _session is not null
+        // The size doesn't matter for the newest round alone.
+        && HistoryCut.FindFirstKept(_session.Messages, contextSize: 0, onlyNewestRound: true) is not null;
+
     // Needs _gate.
     private ChatTurn? GetTurnToContinue() =>
         !_isRunning && _turns.LastOrDefault() is { CanContinue: true } turn ? turn : null;
@@ -1150,11 +1326,14 @@ public sealed class LiveChat
     private static bool IsSameFolder(string folder, string? other) => folder.Equals(other, WriteRules.PathComparison);
 
     /// <summary>What went wrong, for the user.</summary>
-    internal static string Describe(Exception ex)
+    /// <param name="contextFullAdvice">What comes before the error if the context is full, which is while summarizing
+    /// is off. Null for nothing.</param>
+    internal static string Describe(Exception ex, string? contextFullAdvice = null)
     {
         // Some messages only say "see inner exception".
         var cause = ex.GetBaseException().Message;
-        return ex.Message.Contains(cause, StringComparison.Ordinal) ? ex.Message : $"{ex.Message} {cause}";
+        var text = ex.Message.Contains(cause, StringComparison.Ordinal) ? ex.Message : $"{ex.Message} {cause}";
+        return ex is ContextFullException && contextFullAdvice is not null ? $"{contextFullAdvice} {text}" : text;
     }
 
     /// <summary>What a run and the subagents in it share.</summary>

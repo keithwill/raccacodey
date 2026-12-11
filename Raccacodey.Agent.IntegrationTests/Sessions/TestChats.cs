@@ -19,6 +19,7 @@ internal sealed class TestChats : IAsyncDisposable
     private readonly List<ChatManager> _managers = [];
     private readonly List<ProcessManager> _processManagers = [];
     private readonly ConcurrentDictionary<string, FakeChatCompletionClient> _clients = new();
+    private readonly ConcurrentDictionary<string, FakeChatCompletionClient> _bySystemPrompt = new();
 
     public TestChats()
     {
@@ -121,11 +122,19 @@ internal sealed class TestChats : IAsyncDisposable
     public static string[] Describe(RecordedRequest request) =>
         request.Messages.Select(message => $"{message.Role}: {message.Content}").ToArray();
 
+    /// <summary>Finds the replies by the first message, and after a summary, which replaces that, by the system
+    /// prompt, which is another one in each chat and subagent.</summary>
     private sealed class RoutingClient(TestChats owner) : IChatCompletionClient
     {
         public IAsyncEnumerable<LlmStreamEvent> StreamAsync(
-            IReadOnlyList<ChatMessage> messages, IReadOnlyList<ChatTool> tools, CancellationToken cancellationToken) =>
-            owner._clients.GetValueOrDefault(messages[1].Content, owner.Llm)
-                .StreamAsync(messages, tools, cancellationToken);
+            IReadOnlyList<ChatMessage> messages, IReadOnlyList<ChatTool> tools, CancellationToken cancellationToken)
+        {
+            var systemPrompt = messages[0].Content;
+            if (owner._clients.TryGetValue(messages[1].Content, out var client))
+                owner._bySystemPrompt[systemPrompt] = client;
+            else
+                client = owner._bySystemPrompt.GetValueOrDefault(systemPrompt, owner.Llm);
+            return client.StreamAsync(messages, tools, cancellationToken);
+        }
     }
 }

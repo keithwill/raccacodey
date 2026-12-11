@@ -20,6 +20,23 @@ internal static class ChatTurnApplier
                 turn.Activity = TurnActivity.ProcessingPrompt;
                 break;
 
+            // The activity stays as it is, because a summary can also be written to a turn that has ended.
+            case SummaryStartedEvent:
+                turn.AddItem(new SummaryItem());
+                break;
+
+            case SummaryTokenEvent token:
+                if (turn.LastItem is SummaryItem { IsComplete: false } summary) summary.Append(token.Delta);
+                break;
+
+            case SummaryCompleteEvent:
+                if (turn.LastItem is SummaryItem { IsComplete: false } written) written.IsComplete = true;
+                break;
+
+            case SummaryDroppedEvent:
+                turn.DropUnfinishedSummary();
+                break;
+
             case ToolCallGenerationStartedEvent:
                 // Shown from here on, because writing the arguments often takes longer than the call.
                 turn.Activity = TurnActivity.RunningTools;

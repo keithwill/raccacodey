@@ -55,10 +55,15 @@ internal sealed record SavedTurn(
     /// <summary>The error of a turn that was still running when it was last saved.</summary>
     public const string InterruptedError = "Interrupted: the app closed before this finished.";
 
-    /// <summary>Without text that the model is still writing, because the messages don't have it either.</summary>
+    /// <summary>Without text that the model is still writing, because the messages don't have it either, and without
+    /// a summary that isn't complete, because the messages are still those it would replace.</summary>
     public static SavedTurn From(ChatTurn turn) => new(
         turn.UserMessage, turn.Status,
-        [.. turn.Items.Where(item => item is not AssistantTextItem { IsComplete: false }).Select(SavedTurnItem.From)],
+        [
+            .. turn.Items
+                .Where(item => item is not (AssistantTextItem { IsComplete: false } or SummaryItem { IsComplete: false }))
+                .Select(SavedTurnItem.From),
+        ],
         turn.Error, turn.IsUndone);
 
     public ChatTurn ToTurn()
@@ -94,6 +99,7 @@ internal sealed record SavedTurn(
 [JsonDerivedType(typeof(SavedReasoning), "reasoning")]
 [JsonDerivedType(typeof(SavedToolCall), "tool")]
 [JsonDerivedType(typeof(SavedUserMessage), "user")]
+[JsonDerivedType(typeof(SavedSummary), "summary")]
 internal abstract record SavedTurnItem
 {
     public static SavedTurnItem From(ChatTurnItem item) => item switch
@@ -101,6 +107,7 @@ internal abstract record SavedTurnItem
         AssistantTextItem text => new SavedText(text.Text),
         ReasoningItem reasoning => new SavedReasoning(reasoning.Text),
         UserMessageItem message => new SavedUserMessage(message.Text),
+        SummaryItem summary => new SavedSummary(summary.Text),
         ToolCallItem call => new SavedToolCall(
             call.CallId, call.ToolName, call.ArgumentsJson, call.State, call.Result, call.Change,
             call.Subagent is { } subagent ? SavedTurn.From(subagent) : null),
@@ -118,6 +125,12 @@ internal sealed record SavedText(string Text) : SavedTurnItem
 internal sealed record SavedReasoning(string Text) : SavedTurnItem
 {
     public override ChatTurnItem ToItem() => new ReasoningItem(Text);
+}
+
+/// <summary>A summary that has replaced the older messages.</summary>
+internal sealed record SavedSummary(string Text) : SavedTurnItem
+{
+    public override ChatTurnItem ToItem() => new SummaryItem(Text);
 }
 
 /// <summary>A message that the user sent while the turn was running.</summary>

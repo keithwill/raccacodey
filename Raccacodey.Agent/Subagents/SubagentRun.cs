@@ -15,6 +15,7 @@ internal sealed class SubagentRun
     private readonly ChatSession _session;
     private readonly SubagentResultTool _resultTool = new();
     private readonly AgentLoop _loop;
+    private readonly ContextSummarizer _summarizer;
     private readonly Func<SubagentQuestion, CancellationToken, Task<bool?>> _ask;
     private readonly Action<ChatStreamEvent> _report;
     private readonly CancellationTokenSource _stop;
@@ -36,14 +37,16 @@ internal sealed class SubagentRun
 
     /// <param name="turn">Where the work is shown. Its message is the prompt.</param>
     /// <param name="chatTools">The tools of the chat.</param>
+    /// <param name="summarizer">Makes room in the subagent's context. Its message of the turn is the prompt.</param>
     /// <param name="ask">Shows the question and waits for the answer, which is whether to go on. Returns null if a
     /// pause took the question away.</param>
     /// <param name="report">Called after each event is on the turn.</param>
     /// <param name="cancellationToken">Stops the subagent together with the turn of the chat.</param>
     public SubagentRun(
         ChatTurn turn, string systemPrompt, IChatCompletionClient client, ToolSet chatTools, ToolContext toolContext,
-        Func<int> getMaxRoundTrips, Func<SubagentQuestion, CancellationToken, Task<bool?>> ask,
-        Action<ChatStreamEvent> report, CancellationToken cancellationToken)
+        Func<int> getMaxRoundTrips, ContextSummarizer summarizer,
+        Func<SubagentQuestion, CancellationToken, Task<bool?>> ask, Action<ChatStreamEvent> report,
+        CancellationToken cancellationToken)
     {
         Turn = turn;
         _session = new ChatSession(systemPrompt);
@@ -52,7 +55,9 @@ internal sealed class SubagentRun
             .. chatTools.Tools.Where(tool => tool.Name is not (RunSubagentTool.ToolName or StopSubagentTool.ToolName)),
             _resultTool,
         ]);
-        _loop = new AgentLoop(_session, client, tools, toolContext, () => getMaxRoundTrips() - _earlierRequests, Pause);
+        _summarizer = summarizer;
+        _loop = new AgentLoop(
+            _session, client, tools, toolContext, () => getMaxRoundTrips() - _earlierRequests, Pause, summarizer);
         _ask = ask;
         _report = report;
         _stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -176,6 +181,8 @@ internal sealed class SubagentRun
     private async Task<LoopEnd> RunLoopAsync()
     {
         _earlierRequests = _requests;
+        // From the start of a request until its reply is in the history or dropped. A summary isn't one.
+        var isRequesting = false;
         try
         {
             // Leaving this early ends the loop, so later calls in the same reply aren't run.
@@ -188,11 +195,14 @@ internal sealed class SubagentRun
                         return complete.Reason == TurnCompletionReason.RoundTripLimitReached ? LoopEnd.Limit : LoopEnd.Reply;
                     case ModelRequestStartedEvent:
                         _requests++;
+                        isRequesting = true;
                         break;
                     case ReplyDroppedEvent:
                         _requests--;
+                        isRequesting = false;
                         break;
                     case AssistantMessageEvent message:
+                        isRequesting = false;
                         _error = null;
                         if (!string.IsNullOrWhiteSpace(message.Content)) _lastMessage = message.Content.Trim();
                         break;
@@ -207,8 +217,8 @@ internal sealed class SubagentRun
         catch (Exception ex) when (!_stop.IsCancellationRequested)
         {
             // If the user wants to try again, the request counts once.
-            _requests--;
-            _error = LiveChat.Describe(ex);
+            if (isRequesting) _requests--;
+            _error = LiveChat.Describe(ex, _summarizer.IsOn ? null : LiveChat.ContextFullError);
             Turn.DropUnfinishedText();
             return LoopEnd.Error;
         }

@@ -14,12 +14,15 @@ namespace Raccacodey.Agent.Storage;
 /// <param name="MaxRoundTrips">How many requests to the model one turn or continuation can make before it
 /// pauses. Null means the default. One that was edited in the file may be out of range, so use
 /// <see cref="GetMaxRoundTrips"/>.</param>
+/// <param name="SummarizesLongChats">Whether a chat that has filled most of the model's context is summarized by
+/// itself, also in a subagent. True if the file doesn't have it.</param>
 public sealed record AppSettings(
     ServerSettings? Server = null,
     PermissionSettings? Permissions = null,
     ShellKind? Shell = null,
     string? SystemPrompt = null,
-    [property: JsonConverter(typeof(AnySizeInt32Converter))] int? MaxRoundTrips = null)
+    [property: JsonConverter(typeof(AnySizeInt32Converter))] int? MaxRoundTrips = null,
+    bool SummarizesLongChats = true)
 {
     public const int DefaultMaxRoundTrips = 100;
     public const int LowestMaxRoundTrips = 1;

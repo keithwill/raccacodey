@@ -40,6 +40,10 @@ public sealed class ChatTurn
     /// that was running goes on.</summary>
     public bool IsPaused { get; internal set; }
 
+    /// <summary>Whether the model is writing a summary of the chat, which is then the last item. Also in a turn that
+    /// has ended, when the user has asked for one.</summary>
+    public bool IsSummarizing => LastItem is SummaryItem { IsComplete: false };
+
     /// <summary>Whether the turn can carry on without a new message. A stopped turn can't, because
     /// the history can then end with part of a reply. An undone one can't either.</summary>
     public bool CanContinue => !IsUndone && Status is TurnStatus.RoundTripLimitReached or TurnStatus.Failed;
@@ -122,11 +126,19 @@ public sealed class ChatTurn
     internal void Stop() => End(TurnStatus.Stopped, ChatSession.StoppedToolResult);
 
     /// <summary>A reply has failed partway. Its text is removed, because the model doesn't have it and
-    /// writes it again when the turn goes on.</summary>
+    /// writes it again when the turn goes on. So is a summary that isn't complete.</summary>
     internal void DropUnfinishedText()
     {
-        lock (_gate) _items.RemoveAll(item => item is AssistantTextItem { IsComplete: false });
+        lock (_gate)
+            _items.RemoveAll(item => item is AssistantTextItem { IsComplete: false } or SummaryItem { IsComplete: false });
         CompleteText();
+    }
+
+    /// <summary>Removes a summary that isn't complete, because the messages are still those it would have
+    /// replaced.</summary>
+    internal void DropUnfinishedSummary()
+    {
+        lock (_gate) _items.RemoveAll(item => item is SummaryItem { IsComplete: false });
     }
 
     /// <summary>The turn can't go on, unless the user continues it.</summary>
@@ -147,6 +159,7 @@ public sealed class ChatTurn
 
     private void End(TurnStatus status, string? pendingResult = null)
     {
+        DropUnfinishedSummary();
         CompleteText();
         foreach (var call in Items.OfType<ToolCallItem>().Where(call => call.State == ToolCallState.Pending))
             call.Finish(isError: true, pendingResult);
@@ -219,6 +232,10 @@ public sealed class AssistantTextItem(string text = "") : StreamedTextItem(text)
 
 /// <summary>The model's reasoning before a reply, which it doesn't get back.</summary>
 public sealed class ReasoningItem(string text = "") : StreamedTextItem(text);
+
+/// <summary>A summary that the model wrote of the older messages, which it has in their place from here on.
+/// One that isn't complete is never saved.</summary>
+public sealed class SummaryItem(string text = "") : StreamedTextItem(text);
 
 /// <summary>A message that the user sent while the turn was running, which paused its subagent.</summary>
 public sealed class UserMessageItem(string text) : ChatTurnItem

@@ -127,6 +127,62 @@ public class ChatTurnApplierTests
         });
     }
 
+    [Test]
+    public void Summary_IsAnItemOfItsOwnUntilItIsComplete()
+    {
+        Apply(new ToolCallStartedEvent("c1", "grep", "{}"), new ToolCallResultEvent("c1", "grep", IsError: false, "x"));
+        var activity = _turn.Activity;
+
+        Apply(SummaryStartedEvent.Instance, new SummaryTokenEvent("The "), new SummaryTokenEvent("summary"));
+
+        Assert.That(Describe(), Is.EqualTo(new[] { "grep Succeeded: x", "summary (open): The summary" }));
+        Assert.That(_turn.IsSummarizing, Is.True);
+        // A summary can also be written to a turn that has ended.
+        Assert.That(_turn.Activity, Is.EqualTo(activity));
+
+        Apply(new SummaryCompleteEvent("The summary"), ModelRequestStartedEvent.Instance, new AssistantTokenEvent("ok"));
+
+        Assert.That(Describe(), Is.EqualTo(new[] { "grep Succeeded: x", "summary: The summary", "text (open): ok" }));
+        Assert.That(_turn.IsSummarizing, Is.False);
+    }
+
+    [Test]
+    public void DroppedSummary_IsRemoved_AndTheShortFormStartsAnew()
+    {
+        Apply(new AssistantTokenEvent("Let me"), Message("Let me"),
+            SummaryStartedEvent.Instance, new SummaryTokenEvent("Wrong"), SummaryDroppedEvent.Instance);
+        Assert.That(Describe(), Is.EqualTo(new[] { "text: Let me" }));
+        Assert.That(_turn.IsSummarizing, Is.False);
+
+        Apply(SummaryStartedEvent.Instance, new SummaryTokenEvent("Short"), new SummaryCompleteEvent("Short"));
+
+        Assert.That(Describe(), Is.EqualTo(new[] { "text: Let me", "summary: Short" }));
+    }
+
+    [TestCase("stop")]
+    [TestCase("fail")]
+    [TestCase("unfinished text")]
+    public void UnfinishedSummary_IsRemovedByTheEnds(string end)
+    {
+        Apply(SummaryStartedEvent.Instance, new SummaryTokenEvent("Old"), new SummaryCompleteEvent("Old"),
+            SummaryStartedEvent.Instance, new SummaryTokenEvent("New"));
+
+        switch (end)
+        {
+            case "stop":
+                _turn.Stop();
+                break;
+            case "fail":
+                _turn.Fail("gone");
+                break;
+            default:
+                _turn.DropUnfinishedText();
+                break;
+        }
+
+        Assert.That(Describe(), Is.EqualTo(new[] { "summary: Old" }));
+    }
+
     private void Apply(params ChatStreamEvent[] events)
     {
         foreach (var ev in events) ChatTurnApplier.Apply(_turn, ev);

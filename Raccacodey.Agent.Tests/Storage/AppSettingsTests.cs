@@ -26,6 +26,9 @@ public class AppSettingsTests
         Assert.That(new AppSettings(MaxRoundTrips: saved).GetMaxRoundTrips(), Is.EqualTo(expected));
 
     [Test]
+    public void LongChatsAreSummarizedByDefault() => Assert.That(new AppSettings().SummarizesLongChats, Is.True);
+
+    [Test]
     public void PrefixIsAddedOnceAndNormalized()
     {
         var permissions = new PermissionSettings(AskBeforeEdits: true).WithPrefix(" dotnet   build ").WithPrefix("git").WithPrefix("dotnet build");

@@ -34,7 +34,7 @@ public class SettingsStoreTests
         store.Update(_ => new AppSettings(new ServerSettings("http://old/v1")));
         var settings = new AppSettings(
             new ServerSettings("http://localhost:8080/v1", "secret", "qwen", 16_000), Shell: ShellKind.Sh, SystemPrompt: "Be brief.",
-            MaxRoundTrips: 5);
+            MaxRoundTrips: 5, SummarizesLongChats: false);
 
         store.Update(_ => settings);
 
@@ -52,7 +52,8 @@ public class SettingsStoreTests
             new PermissionSettings(AskBeforeEdits: true, AllowedCommands: ["dotnet build"]),
             ShellKind.GitBash,
             "Be brief.",
-            5));
+            5,
+            SummarizesLongChats: false));
 
         using var json = JsonDocument.Parse(File.ReadAllText(_paths.SettingsFile));
         var server = json.RootElement.GetProperty("server");
@@ -69,6 +70,7 @@ public class SettingsStoreTests
             Assert.That(json.RootElement.GetProperty("shell").GetString(), Is.EqualTo("gitBash"));
             Assert.That(json.RootElement.GetProperty("systemPrompt").GetString(), Is.EqualTo("Be brief."));
             Assert.That(json.RootElement.GetProperty("maxRoundTrips").GetInt32(), Is.EqualTo(5));
+            Assert.That(json.RootElement.GetProperty("summarizesLongChats").GetBoolean(), Is.False);
         });
     }
 
@@ -95,6 +97,7 @@ public class SettingsStoreTests
             new ServerSettings("http://localhost/v1"), new PermissionSettings(AskBeforeEdits: true),
             ShellKind.GitBash, "Be brief.")));
         Assert.That(store.Current.GetMaxRoundTrips(), Is.EqualTo(100));
+        Assert.That(store.Current.SummarizesLongChats, Is.True);
         store.Update(settings => settings);
         Assert.That(File.ReadAllText(_paths.SettingsFile), Does.Not.Contain("oundTrips"));
     }
