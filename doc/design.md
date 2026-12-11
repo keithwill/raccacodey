@@ -1,6 +1,6 @@
 # Raccacodey design sketch
 
-Status: draft, 2026-12-10. Steps 1 to 4 of the [build order](#build-order) are built, following the plans linked there. The rest isn't built yet.
+Status: draft, 2026-12-10. Steps 1 to 5 of the [build order](#build-order) are built, following the plans linked there. The rest isn't built yet.
 
 Raccacodey is a desktop AI agent for local models. You open it like any other app, give it the URL of an OpenAI-compatible server, and chat. It can read anything you can read, write in the folders you add, and run the commands you allow. It is mainly for coding and small games, but handles general requests too.
 
@@ -46,15 +46,15 @@ A session is one chat plus its folders. Sessions are saved as they go and listed
 - **The working folder** is the first folder added before the first message. Relative paths, searches and commands start there. With no folders, it is the scratch directory, so a general request needs no setup. It is part of the system prompt, so it doesn't change once the chat has started.
 - **Writing somewhere else** pauses and asks. The user picks one:
   - **Add folder** adds a folder to the session: the file's own or any above it. The repository's root is already selected, or the file's own folder when there is no repository.
-  - **Allow once** allows the selected folder in the same way, but only until the turn ends, also after Continue or Try again. The changes are copied and can be undone like any other.
+  - **Allow once** allows the selected folder in the same way, but only until the turn ends, also after Continue or Try again. It counts for the main model and its [subagents](#subagent), whoever asked. The changes are copied and can be undone like any other.
   - **Don't allow** gives the model an error that says not to try again unless the user asks.
 - **Raccacodey's own data folder** can't be written to, even if it is inside one of the session's folders, and nothing is asked. The session's scratch directory is the only exception.
 - Symlinks and junctions are resolved before a write is checked, also those inside a link's target. A link that can't be resolved is an error.
-- **Folders can be added and removed at any time**, also while a turn runs. Only the working folder is fixed once the chat has started. The next message to the model starts with a note about each change (a folder added from the question is in the tool's result instead), so the system prompt and the server's prompt cache stay as they were.
+- **Folders can be added and removed at any time**, also while a turn runs. Only the working folder is fixed once the chat has started. The next message to the model starts with a note about each change (a folder added from a question of the main model is in the tool's result instead), so the system prompt and the server's prompt cache stay as they were.
 
 ## Tools
 
-Twelve tools, all always visible to the model.
+Thirteen tools, all always visible to the main model. A [subagent](#subagent) has the first eleven, and `subagent_result`.
 
 | Tool | Asks first? |
 |---|---|
@@ -64,6 +64,7 @@ Twelve tools, all always visible to the model.
 | `get_process_output` (with no name, lists all processes) | No |
 | `stop_process` | No. It only stops processes Raccacodey started |
 | `run_subagent` | No. What the subagent does is checked as usual |
+| `stop_subagent` | No. It only stops the subagent of its own session |
 
 `run_command` and `start_process` take a `working_directory`, so the model rarely needs `cd x && ...`.
 
@@ -152,19 +153,49 @@ Before a file tool changes or deletes a file, the file is copied to `backups/`. 
 - If some files can't be put back, the others are, and Undo can be tried again.
 - The next message to the model says which files were undone and to read them again. An undo can't be undone.
 - Files in the scratch directory aren't copied, so Undo doesn't cover them.
-- Writes by a subagent belong to the session that started it.
+- Changes by a subagent belong to the turn that started it, so Undo covers them. Both can change files in one turn, so the changes are numbered, and Undo goes by their real order.
 - Changes made by commands aren't copied, so Undo doesn't cover them.
 - Deleting a session deletes its scratch files and copies. [Background processes](#background-processes) that run in its scratch directory are stopped first, and the dialog names them.
 
 ## Subagent
 
+**The purpose is to keep the main chat small, not to save time.** The main model can hand out whole units of work, one after the other, and only the results take up its context. This matters most for small local models.
+
 There is one kind. `run_subagent` takes only a `prompt`.
 
-- It uses the same server, model, folders and permissions as its session, and has every tool except `run_subagent`.
+- It uses the same server, model, shell, folders and permissions as its session, and has every tool except `run_subagent` and `stop_subagent`.
+- **Its system prompt** is that of a new session, so the user's text or the built-in one, the folders, the shell and `AGENTS.md`. After the text comes a fixed paragraph: it is a subagent, nobody can answer questions, and only what it gives to `subagent_result` is passed on.
 - **Its permission questions appear in the parent session**, marked as coming from the subagent. This differs from yamca, where subagents are allowed everything and never ask.
-- It finishes by calling `subagent_result`, a tool only it has. Yamca's single reminder for a subagent that forgets is kept.
+- It finishes by calling `subagent_result`, a tool only it has. If it ends its reply without that, it gets one reminder. If it forgets again, its last message is passed on as an error.
 - Subagents run one at a time, which suits a local server.
-- Its transcript can be opened from the tool call in the chat.
+- **Its transcript opens inside the card** of the tool call, also while it works. The card has a Stop button, which ends only the subagent.
+- **It can't go on after a restart**, because only what the card shows is saved, not its messages.
+
+### The limit
+
+A turn pauses after 100 requests to the model, and so does a subagent. The number is a setting, from 1 to 10,000, and a change counts at once. It is only there to catch a model that goes in circles, not to end real work.
+
+- Each subagent has a count of its own. Its requests don't count for the main model.
+- At the limit, the turn offers Continue, and a subagent asks whether to go on. Either can then make as many requests again.
+- A subagent also asks after an error of the server, so that a restart of the server doesn't lose its work.
+
+### Interrupting
+
+The main model waits for its subagent, but the user can send a message meanwhile. That pauses the subagent, and the main model answers with all its tools. When it has ended its reply, the subagent goes on by itself.
+
+- **The message belongs to the turn that is running.** Undo and "Allow once" cover everything up to the end of that turn.
+- **`run_subagent` returns with the message in its result**, and its card stays open. The result of the subagent follows later as a user message. The templates of some models are known to reject a user message straight after a tool result, which is why the first message isn't sent as one. Another message, after the main model has replied, is.
+- **Pausing is immediate.** A reply that the subagent is writing is dropped and asked for again later. A question is taken away, and asked again if it is still needed. A tool that is running goes on to its end.
+- **`stop_subagent`** ends the paused subagent, for when the user asks for that. It has no arguments.
+- A subagent never outlives the run of its turn. If that is stopped, fails or reaches the limit during a pause, the subagent is stopped.
+- Without a subagent that is working, a message can't be sent during a turn.
+
+### What the main model is told
+
+- The result, or that the subagent forgot it, or that the user stopped it. After a Stop by the user, also not to start it again unless the user asks.
+- **Which files the subagent changed, and which background processes it left running.** The app adds this, so it doesn't depend on the subagent.
+- If the turn ends or the app is closed while there is a subagent, there is no result to say this in. The next message then starts with a note.
+- A folder that the user added in a question of the subagent, with a note too.
 
 ## Background processes
 
@@ -175,7 +206,7 @@ Carried over from yamca. `start_process` starts something long-lived, such as `d
 - **The first output comes with the start.** `start_process` waits up to 3 seconds, so that a wrong command or a port in use shows up at once.
 - **The Processes page** takes the place of the chat, like the settings. A button at the bottom of the sidebar opens it and shows how many are running. It has each process with its state, command and directory, the output of the chosen one, and buttons to stop and restart them. A restart doesn't ask about the command again.
 - **The end of the command isn't always the end of the process.** PowerShell doesn't wait for a program with a window, so a game goes on after its command has ended. Such a process is shown as left running, and can still be stopped. A compiler server that a build left behind looks the same.
-- **The model is told when a process isn't running any more**, with a note at the start of the next message, unless a tool's result has already said so. Only the sessions whose model started the process, or was given it by `start_process`, get the note, also after a restart of the app. A process that the user restarted gets none.
+- **The model is told when a process isn't running any more**, with a note at the start of the next message, unless a tool's result has already said so. Only the sessions whose model started the process, or was given it by `start_process`, get the note, also after a restart of the app. One that a [subagent](#subagent) started counts as started by the main model. A process that the user restarted gets none.
 - **Stopping is always a kill**, of the process and everything it started. On Windows, a job object holds all of it.
 - All of them are stopped when the app closes, without asking. On Windows this also holds if the app crashes. On Linux and macOS, a crash leaves them running.
 - Deleting a session stops those that run in its scratch directory. Others that it started go on.
@@ -192,7 +223,7 @@ Context size is read from the server when it reports one, as yamca does for llam
 ## Prompt and theme
 
 - The built-in system prompt is as short as yamca's ("You are a coding assistant."), plus the folders and the shell.
-- The text at its start can be edited on the settings page. The folders, the shell and `AGENTS.md` are always added after it. Only new sessions use a changed text, because the prompt of a started one stays the same.
+- The text at its start can be edited on the settings page. The folders, the shell and `AGENTS.md` are always added after it. Only new sessions and new subagents use a changed text, because the prompt of a started one stays the same.
 - If the working folder has an `AGENTS.md`, it is included when the session starts.
 - The raccoon theme is in the UI only: icon, colors, empty states. Nothing in the prompts or replies.
 - Images in replies are shown as links. Loading them would let text in a file trick the model into sending data out through an image address.
@@ -202,10 +233,10 @@ Context size is read from the server when it reports one, as yamca does for llam
 Everything is plain JSON and ordinary files, in the user's local app data folder (`%LOCALAPPDATA%\Raccacodey` on Windows):
 
 ```
-settings.json                server, permissions, allowed prefixes, shell, system prompt
+settings.json                server, permissions, allowed prefixes, shell, system prompt, limit of requests
 raccacodey.lock              held while the app runs, so only one copy does
 sessions/<id>/session.json   title, folders, shell, dates, background processes the model believes to be running
-sessions/<id>/chat.json      messages and what the chat showed
+sessions/<id>/chat.json      messages of the main model, and what the chat showed, with the steps of its subagents
 sessions/<id>/scratch/
 sessions/<id>/backups/
 processes/<name>-<n>.txt     output of the background processes
@@ -213,6 +244,8 @@ webview/                     WebView2's own data (Windows)
 ```
 
 `session.json` is separate so the sidebar can be filled without reading whole chats.
+
+`chat.json` is written whole after each tool result, also one of a subagent.
 
 Each start of a background process writes to files of its own in `processes/`. A file is full at 10 MB, and only the last two of each start are kept. The folder is emptied when the app starts.
 
@@ -239,7 +272,7 @@ Each step ends with something that runs.
 2. **Folders and writing** ([plan](plans/2026-12-10-folders-and-writing.md)). Several folders per session, write tools, file copies, Undo.
 3. **Commands** ([plan](plans/2026-12-10-commands.md)). `run_command`, long output, prefixes, the approval prompt, "ask before edits", the settings page with the editable system prompt.
 4. **Background processes** ([plan](plans/2026-12-10-background-processes.md)). `start_process`, `get_process_output` and `stop_process`, the Processes page, notes to the model, and stopping everything a command started.
-5. **Subagent.**
+5. **Subagent** ([plan](plans/2026-12-11-subagent.md)). `run_subagent` and `stop_subagent`, its work on a card in the chat, messages that interrupt it, and the limit of requests as a setting.
 6. **Finish.** Summarizing and the context size field, theme, icon, first-run polish, a zip per platform.
 
 Installing is a self-contained zip at first. winget, Chocolatey or the Microsoft Store can come later.

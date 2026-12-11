@@ -3,8 +3,9 @@
 A desktop AI agent for local models. Open it like any other app, give it the URL
 of an OpenAI-compatible server, and chat. It is mainly for coding and small games.
 
-It is at an early stage. For now it can read, search and change your files, run commands
-and start background processes. [doc/design.md](doc/design.md) describes what is planned.
+It is at an early stage. For now it can read, search and change your files, run commands,
+start background processes and hand out work to subagents. [doc/design.md](doc/design.md)
+describes what is planned.
 
 ## What it does
 
@@ -18,6 +19,8 @@ and start background processes. [doc/design.md](doc/design.md) describes what is
   them. See [Running commands](#running-commands).
 - **Keeps programs running**, such as a dev server, a watcher or a game, and reads their
   output. See [Background processes](#background-processes).
+- **Hands out work to subagents**, so that a chat takes longer to fill the model's context.
+  See [Subagents](#subagents).
 - **Undoes the changes of a turn**, also of an older one. See [Undo](#undo).
 - **Works in a folder you choose** for each chat, before its first message. If that
   folder has an `AGENTS.md`, it is given to the model. Other folders can be added and
@@ -32,7 +35,7 @@ commands can change or what it can read. It can read any file your account can r
 without asking, and what it reads is sent to the server.
 
 Long chats aren't shortened, so one that fills the model's context has to be
-continued in a new chat.
+continued in a new chat. With [subagents](#subagents), it takes longer to get there.
 
 ## Writing files
 
@@ -54,7 +57,8 @@ change in the chat's folders, and shows it to you. **Allow once** then covers ev
 change there until the turn ends. Files in the scratch folder aren't asked about.
 
 A turn is your message and everything the model does about it, also after Continue or Try
-again. It ends with your next message.
+again. It ends with your next message, unless that message interrupts a
+[subagent](#subagents). Then it belongs to the same turn.
 
 Links are followed first, so the question shows where the file really is. The model can't
 change Raccacodey's own data folder, apart from the chat's scratch folder. It can't delete
@@ -137,12 +141,42 @@ The page shows the last 100,000 characters of the output, and the model gets the
 More of it, up to the last 20 MB, is in files that the model can search. The page shows
 their folder. They are deleted the next time the app starts.
 
+## Subagents
+
+The model can give a part of its work to a subagent. That is the same model in a context of
+its own, which has the task but nothing else from the chat. When it has finished, only its
+result comes back, so the chat itself stays small. This isn't meant to be faster: the model
+waits for the subagent, and there is only one at a time.
+
+**To watch it**, open its card in the chat. It shows the task, everything the subagent does,
+and the result. The card stays in the chat, also after a restart of the app.
+
+**To stop it**, use Stop on the card. The model is told, and goes on without it. Stop in the
+message box ends the whole turn, with the subagent.
+
+**A message pauses it.** You can send one while a subagent works. The model answers you first,
+and then the subagent goes on by itself. If you ask for it, the model can stop the subagent
+instead. While the model is answering, you can't send another message. A command that the
+subagent is running goes on during the pause, but a reply that it was writing is dropped and
+written again.
+
+A subagent has the same folders, tools and permissions as the chat, except that it can't start
+another subagent:
+
+- **It asks you** whatever the model would have to ask, and the question says that it comes
+  from the subagent. **Allow once** counts for both until the turn ends.
+- **Its changes to files** belong to the turn, so [Undo](#undo) covers them too.
+- **If it reaches the [limit](#settings)** or the server fails, it asks whether to go on.
+
+A subagent can't go on after the app has been closed. Its card keeps what it had done, and your
+next message tells the model that it was stopped and which files it had changed.
+
 ## Undo
 
 A turn that changed files ends with their names and an Undo button. Undo puts the files back
-as they were before that turn, and deletes those that the turn created. If a file may have
-other changes, made during the turn or after it, Undo names it and asks first, because those
-changes would be lost.
+as they were before that turn, and deletes those that the turn created. This includes what its
+[subagents](#subagents) did. If a file may have other changes, made during the turn or after
+it, Undo names it and asks first, because those changes would be lost.
 
 Undo doesn't cover:
 
@@ -163,7 +197,12 @@ The gear opens the settings in place of the chat:
   all, the shell, and the list of saved prefixes, which you can add to, edit and remove.
   These are saved at once and count for every chat, also while it works.
 - **System prompt**: the text at the start of the instructions for the model. The app always
-  adds the folders, the shell and `AGENTS.md` after it. Only new chats use a changed text.
+  adds the folders, the shell and `AGENTS.md` after it. Only new chats and new subagents use a
+  changed text.
+- **Limit**: how many requests the model can make before it pauses, which is 100 unless you
+  change it. This is for a model that goes in circles. After the pause, you can let it go on.
+  The model needs another request each time it has used tools, and each subagent has a count
+  of its own. A change is saved when you leave the field or press Enter, and counts at once.
 
 The server and the system prompt have a Save button. Closing the page without it drops what
 you typed there.
