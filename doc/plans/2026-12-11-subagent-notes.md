@@ -33,3 +33,11 @@ What each step of the [plan](2026-12-11-subagent.md) learned that later steps ne
 - **Decisions on questions**: after a pause, the tool checks again whether it has to ask, so nothing is asked that the user allowed meanwhile. `AskAsync` returns without an answer then, which is why `FileChanger` and `CommandApprover` changed.
 - **Known gap**: if the app is killed after the subagent has ended in a pause, but before the main model got the result, only the card has it.
 - **The tests** are now 1,614 passed and 106 skipped, in about 4.1 minutes. `ScriptedReply.Gate` holds a reply back until a test lets it go on, and `HoldMain` in `SubagentInterruptTests` uses it.
+
+## Step 5: The subagent on screen
+
+- **Files not in the plan**: `TurnSteps` is the shared list of steps with the line about waiting, `ToolCallHeader` is the header that `ToolCallCard` and `SubagentCard` share, `UserMessageView` is a message of the user, and `SubagentQuestionView` has the question at the limit or after an error.
+- **Decisions**: the number of tool calls on the card includes the one of `subagent_result`, because that has a card too. While the subagent is paused, the last line in its card says "Paused", also if a command goes on, which shows that on its own card. A card without a subagent, such as after `run_subagent` during a pause, is an ordinary tool card.
+- **For the README**: if the app is killed while the subagent is writing, its card has the steps so far but not the unfinished text, as for the main model. After closing the window, that text is there too. The app only has a dark mode.
+- **Repeating the checks**: the app was driven over the debug port with a script that isn't in the repository. `delegate write` only counts as a change if the chat has a working folder: send a message, close the app, set `folder` in `session.json`, and start it again. After a restart, wait for the list of chats before clicking in it. The main model answers an interruption in about a second, so look at the paused state within half a second. For Stop, count the shells that have the app as their parent in `Win32_Process`.
+- **The tests** are still 1,614 passed and 106 skipped, in about 4.1 minutes. The app has no tests of its own, so only the checks in the running app cover this step.
