@@ -9,3 +9,11 @@ What each step of the [plan](2026-12-11-subagent.md) learned that later steps ne
 - **Files not in the plan**: `LimitForm.razor` is the section of the settings page. Its text already says that the limit counts for each subagent.
 - **In tests**: set a small limit with `_chats.Settings = _chats.Settings with { MaxRoundTrips = 2 }`. In the running app, `loop` reaches 100 calls in about a second, too fast to change the limit by hand during the turn, so only the tests check that.
 - **The tests** are now 1,488 passed and 106 skipped, in about 3.8 minutes.
+
+## Step 2: Subagents in a turn
+
+- **For step 3**: set `ToolCallItem.Subagent` to the subagent's `ChatTurn` when it starts, and end that turn with `Complete`, `Stop` or `Fail` before the chat's turn ends. Ending the chat's turn doesn't end the one inside it, and a chat that is loaded takes a subagent saved as running for an interrupted one.
+- **For step 3, the note after a restart**: once loaded, such a subagent is `Failed` with `SavedTurn.InterruptedError`, also each time the chat is loaded again before its next save. `SavedTurn.Status` in `chat.json` is still `Running` then. `IsUndone` is only set on the chat's turn, not on the subagent's.
+- **For step 4**: `ToolCallItem.Changes`, which the plan doesn't name, gives the call's own change and then those of its subagent. `ChatTurn.Changes` joins them in the order of the cards, so that is the place to sort by number.
+- **In tests**: `ChatSubagentTests` is new and has the saving and loading. No tool makes a subagent yet, so it and `GiveToSubagent` in `ChatUndoTests` put one on a card by hand.
+- **The tests** are now 1,501 passed and 106 skipped, in about 3.7 minutes.
