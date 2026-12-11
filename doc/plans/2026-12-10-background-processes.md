@@ -178,7 +178,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Give `TerminalText` a delegate and its unfinished line. Share starting the shell and reading the streams between `CommandRunner` and what comes in step 3. Add `ProcessOutput`, and the `processes` folder in `AppPaths`.
   - Test: the last 100,000 characters, an emoji at the cut, unfinished lines in both streams, a third file that removes the first, a file that is being read at that moment, a name with `/`, `:` or only dots, `con`, a folder that can't be written, and `grep` finding a line that was just written. The tests of `CommandOutput` and `TerminalText` pass as before. The limit of 10 MB can be set in tests.
 
-- [ ] **3. The manager**
+- [x] **3. The manager** (e7ccda3)
   - Add `BackgroundProcess` and `ProcessManager`.
   - Test in each installed shell: output, exit codes, Stop, Restart with the same id, a shell that can't be started, and input that stays open.
   - Test the names: the same command, another command, another directory, other case, two starts at once, and a name that is free again after its process has ended.
