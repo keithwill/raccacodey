@@ -116,6 +116,8 @@ public sealed class AgentLoop
                             yield return ToolCallGenerationStartedEvent.Instance;
                             break;
                         case LlmUsageUpdate usage:
+                            // The reply isn't in the history yet, so the number is for the messages as they are.
+                            _session.ReportInputTokens(usage.PromptTokens);
                             yield return new UsageUpdateEvent(
                                 usage.PromptTokens, usage.CompletionTokens, usage.CachedTokens);
                             break;

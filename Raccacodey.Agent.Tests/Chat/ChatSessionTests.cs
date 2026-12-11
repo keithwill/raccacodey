@@ -122,6 +122,77 @@ public class ChatSessionTests
     }
 
     [Test]
+    public void CountInputTokens_WithoutTheServersNumber_EstimatesTheMessagesAndTheTools()
+    {
+        var session = new ChatSession("12345678");
+        session.AppendUser("1234");
+
+        // 12 characters of messages, and 4 + 8 + 9 of the definition.
+        Assert.That(session.CountInputTokens([Tool]), Is.EqualTo(9));
+        Assert.That(session.CountInputTokens([]), Is.EqualTo(3));
+        Assert.That(session.EstimatedInputTokens, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void CountInputTokens_IsTheServersNumberAndAnEstimateOfWhatWasAddedSince()
+    {
+        var session = new ChatSession("sys");
+        session.AppendUser("hello");
+        session.ReportInputTokens(500);
+
+        Assert.That(session.CountInputTokens([Tool]), Is.EqualTo(500));
+
+        session.AppendAssistant("1234", [new LlmToolCallRequest("c1", "grep", "{}")]);
+        // A large result, which the server hasn't counted yet.
+        session.AppendToolResult("c1", new string('x', 40_000));
+
+        // 4 + 4 + 2 + 40,000 characters, rounded up.
+        Assert.That(session.CountInputTokens([Tool]), Is.EqualTo(500 + 10_003));
+    }
+
+    [Test]
+    public void CountInputTokens_IsNeverLessThanTheEstimateOfTheMessages()
+    {
+        var session = new ChatSession("sys");
+        session.AppendUser(new string('x', 4000));
+
+        // As a server might that only counts what wasn't in its cache.
+        session.ReportInputTokens(10);
+
+        Assert.That(session.CountInputTokens([Tool]), Is.EqualTo(session.EstimatedInputTokens).And.EqualTo(1001));
+    }
+
+    [Test]
+    public void CountInputTokens_AfterReplacingMessages_IsAnEstimateAgain()
+    {
+        var session = ChatSession.Restore(SampleLog);
+        session.ReportInputTokens(5000);
+
+        session.ReplaceMessages([SampleLog[0], new ChatMessage(ChatRole.User, "1234")]);
+
+        Assert.That(session.Messages, Is.EqualTo(new[] { SampleLog[0], new ChatMessage(ChatRole.User, "1234") }));
+        // "you are a test" and "1234" are 18 characters, and the definition 21.
+        Assert.That(session.CountInputTokens([Tool]), Is.EqualTo(10));
+        Assert.That(session.EstimatedInputTokens, Is.EqualTo(5));
+
+        session.ReportInputTokens(40);
+        Assert.That(session.CountInputTokens([Tool]), Is.EqualTo(40));
+    }
+
+    [Test]
+    public void ReplaceMessages_KeepsTheSystemMessage()
+    {
+        var session = ChatSession.Restore(SampleLog);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => session.ReplaceMessages([]), Throws.ArgumentException);
+            Assert.That(() => session.ReplaceMessages([new ChatMessage(ChatRole.System, "another")]), Throws.ArgumentException);
+            Assert.That(session.Messages, Is.EqualTo(SampleLog));
+        });
+    }
+
+    [Test]
     public void CloseOpenToolCalls_ChangesNothingWhenAllHaveResults()
     {
         var session = ChatSession.Restore(SampleLog);
@@ -167,6 +238,8 @@ public class ChatSessionTests
         }));
         Assert.That(session.Messages[^1].Content, Is.EqualTo(ChatSession.StoppedToolResult));
     }
+
+    private static readonly ChatTool Tool = new("grep", "Searches", """{"a":"b"}""");
 
     private static LlmToolCallRequest Call(string id) => new(id, "read_file", "{}");
 

@@ -16,6 +16,13 @@ public sealed class ChatSession
 
     private readonly List<ChatMessage> _messages = [];
     private int _estimatedChars;
+    // What the server last said that a request with these messages counts, and the estimate of the messages then.
+    // Null until a server has said it, and after messages were replaced.
+    private int? _reportedTokens;
+    private int _estimatedCharsWhenReported;
+    // The tool definitions that were last estimated, which rarely change.
+    private IReadOnlyList<ChatTool>? _estimatedTools;
+    private int _estimatedToolChars;
 
     public ChatSession(string systemPrompt)
     {
@@ -41,9 +48,56 @@ public sealed class ChatSession
     /// <summary>The live list, not a copy.</summary>
     public IReadOnlyList<ChatMessage> Messages => _messages;
 
-    /// <summary>A rough count of the tokens in the next request, at four characters each. Doesn't
+    /// <summary>A rough count of the tokens in the messages, at four characters each. Doesn't
     /// include the tool definitions.</summary>
-    public int EstimatedInputTokens => (_estimatedChars + 3) / 4;
+    public int EstimatedInputTokens => ToTokens(_estimatedChars);
+
+    /// <summary>How many tokens the next request with these tools counts. After a request, what the
+    /// server reported for it and an estimate of what was added since. Without that, an estimate of
+    /// the messages and the tools. Never less than <see cref="EstimatedInputTokens"/>, because some
+    /// servers may only count what wasn't in their cache.</summary>
+    public int CountInputTokens(IReadOnlyList<ChatTool> tools)
+    {
+        ArgumentNullException.ThrowIfNull(tools);
+
+        if (_reportedTokens is { } reported)
+            return Math.Max(reported + ToTokens(_estimatedChars - _estimatedCharsWhenReported), EstimatedInputTokens);
+
+        if (!ReferenceEquals(tools, _estimatedTools))
+        {
+            _estimatedToolChars = tools.Sum(tool =>
+                tool.Name.Length + tool.Description.Length + tool.ParametersJsonSchema.Length);
+            _estimatedTools = tools;
+        }
+        return ToTokens(_estimatedChars + _estimatedToolChars);
+    }
+
+    /// <summary>Takes what the server said that the request with the messages as they are now
+    /// counts: its <c>prompt_tokens</c>.</summary>
+    public void ReportInputTokens(int promptTokens)
+    {
+        _reportedTokens = promptTokens;
+        _estimatedCharsWhenReported = _estimatedChars;
+    }
+
+    /// <summary>Puts other messages in place of all of these, such as a summary. The first must be
+    /// the same system message. Drops the number of the server, which was for the old ones.</summary>
+    public void ReplaceMessages(IReadOnlyList<ChatMessage> messages)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        if (messages.Count == 0 || messages[0] != _messages[0])
+            throw new ArgumentException("The messages must begin with the same system message.", nameof(messages));
+
+        _messages.Clear();
+        _estimatedChars = 0;
+        foreach (var message in messages) Add(message);
+        _reportedTokens = null;
+    }
+
+    /// <summary>A rough count of the tokens in some messages, at four characters each, as in
+    /// <see cref="EstimatedInputTokens"/>.</summary>
+    internal static int EstimateTokens(IEnumerable<ChatMessage> messages) =>
+        ToTokens(messages.Sum(EstimateChars));
 
     public void AppendUser(string content, IReadOnlyList<ChatImage>? images = null)
     {
@@ -96,11 +150,14 @@ public sealed class ChatSession
     private void Insert(int index, ChatMessage message)
     {
         _messages.Insert(index, message);
-
-        _estimatedChars += message.Content.Length + (message.Images?.Count ?? 0) * ImageCharEstimate;
-        foreach (var call in message.ToolCalls ?? [])
-            _estimatedChars += call.Name.Length + call.ArgumentsJson.Length;
+        _estimatedChars += EstimateChars(message);
     }
+
+    private static int EstimateChars(ChatMessage message) =>
+        message.Content.Length + (message.Images?.Count ?? 0) * ImageCharEstimate
+        + (message.ToolCalls ?? []).Sum(call => call.Name.Length + call.ArgumentsJson.Length);
+
+    private static int ToTokens(int chars) => (chars + 3) / 4;
 
     private static bool IsJsonObject(string json)
     {

@@ -284,7 +284,8 @@ public class LiveChatTests
 
         await _chat.SendAsync("one");
         Assert.That(_chat.MaxContextTokens, Is.Null);
-        Assert.That(_chat.ContextTokens, Is.EqualTo(5000));
+        // The server counted 5,000 for the request, and the reply of one character came after it.
+        Assert.That(_chat.ContextTokens, Is.EqualTo(5001));
 
         answer.SetResult(8192);
         await UntilAsync(() => _chat.MaxContextTokens == 8192);

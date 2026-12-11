@@ -88,6 +88,8 @@ public class AgentLoopTests
             new TurnCompleteEvent(TurnCompletionReason.AssistantReply),
         }));
         Assert.That(History()[^1], Is.EqualTo("Assistant: yes"));
+        // The 10 tokens were for the request, and the reply of 3 characters came after it.
+        Assert.That(_session.CountInputTokens([]), Is.EqualTo(11));
     }
 
     [Test]

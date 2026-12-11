@@ -64,7 +64,6 @@ public sealed class LiveChat
 
     // Only used by the run, of which there is one at a time.
     private ChatSession? _session;
-    private int _reportedTokens;
 
     /// <summary>A new chat, which isn't on disk until its first message.</summary>
     internal LiveChat(ChatDependencies dependencies)
@@ -91,7 +90,7 @@ public sealed class LiveChat
         if (chat.Turns.Count > 0) AddNotesAboutInterruptedSubagent(chat.Turns[^1]);
         _session = ChatSession.Restore(chat.Messages);
         _messages = chat.Messages;
-        _contextTokens = _session.EstimatedInputTokens;
+        _contextTokens = _session.CountInputTokens(dependencies.Tools.Definitions);
     }
 
     public Guid Id { get; }
@@ -157,8 +156,9 @@ public sealed class LiveChat
         get { lock (_gate) return [.. _turns]; }
     }
 
-    /// <summary>How much of the model's context the chat takes up: what the server last reported, or
-    /// an estimate when that is higher. 0 before the first message.</summary>
+    /// <summary>How much of the model's context the next request takes up: what the server reported for
+    /// the last one and an estimate of what was added since, or else an estimate of all of it. 0 before
+    /// the first message.</summary>
     public int ContextTokens
     {
         get { lock (_gate) return _contextTokens; }
@@ -509,9 +509,6 @@ public sealed class LiveChat
                         continue;
                     case ModelRequestStartedEvent:
                         requests++;
-                        break;
-                    case UsageUpdateEvent usage:
-                        _reportedTokens = usage.PromptTokens;
                         break;
                 }
 
@@ -987,8 +984,8 @@ public sealed class LiveChat
 
     private void UpdateContextTokens()
     {
-        var estimated = _session?.EstimatedInputTokens ?? 0;
-        lock (_gate) _contextTokens = Math.Max(estimated, _reportedTokens);
+        var tokens = _session?.CountInputTokens(_dependencies.Tools.Definitions) ?? 0;
+        lock (_gate) _contextTokens = tokens;
     }
 
     /// <summary>Makes the messages as they are now the ones that are saved. Only for the run.</summary>
