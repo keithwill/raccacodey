@@ -22,3 +22,9 @@ What each step of the [plan](2026-12-11-finish.md) learned that later steps need
 - **The focus** needed no fix: after the first run's Save, after New chat and after opening a chat from the sidebar, a real mouse click over CDP followed by `Input.insertText` put the text in the message box. Closing the settings still focuses the Settings button.
 - **The wording** is the plan's as it is. The folder button reads "Choose folder" when there is none, which fits "the folder button above".
 - **For step 4's checks**: a new data folder, the fake server, Connect, then Save with the mouse shows the empty chat; Enter sends the first message, and after a restart the new chat is empty again while the opened old one isn't. `CloseMainWindow()` closed the app cleanly both times.
+
+## Step 4: Publish and document
+
+- **The publishes** are in `C:\Repos\Raccacodey-publish\finish`, beside the older ones: `win-x64` 92.4 MB, `linux-x64` 94.2 MB and `osx-arm64` 98.5 MB, each with `raccacodey.ico`, `raccacodey.png` and `wwwroot/raccacodey.svg`. The build gives no warnings, the unit tests are 933, and the integration tests without a filter are 804 passed and 106 skipped, in about 4.4 minutes.
+- **The Windows publish passes the checks of steps 1 to 3**, with a new data folder and the fake server: the theme, also in the "already open" window, the orange border of a question, the empty chat and the sidebar's line, the focus after Save, New chat and opening a chat, also after a restart, and `raccacodey.svg` as `image/svg+xml`. The exe has the raccoon built in, and the window has its small and big icons set and shows the raccoon in its title bar.
+- **For the user's checks**: the taskbar, Alt+Tab and Explorer's details view weren't looked at, because that needs a capture of the desktop. Start `Raccacodey.exe` in `C:\Repos\Raccacodey-publish\finish\win-x64`, with `RACCACODEY_DATA_DIR` set to a new folder to start as a new user would.
