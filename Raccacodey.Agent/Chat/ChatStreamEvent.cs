@@ -25,12 +25,35 @@ public sealed record ReasoningCompleteEvent : ChatStreamEvent
     public static readonly ReasoningCompleteEvent Instance = new();
 }
 
-/// <summary>A pause has cut off the reply, which isn't in the history. Its text and reasoning, since the last
-/// <see cref="ModelRequestStartedEvent"/>, don't count any more. The request is sent again later, and counts
-/// once.</summary>
+/// <summary>A pause has cut off the reply, or the context turned out to be full, and the reply isn't in the
+/// history. Its text and reasoning, since the last <see cref="ModelRequestStartedEvent"/>, don't count any more.
+/// The request is sent again, after the pause or after making room, and counts once.</summary>
 public sealed record ReplyDroppedEvent : ChatStreamEvent
 {
     public static readonly ReplyDroppedEvent Instance = new();
+}
+
+/// <summary>A summary of the older messages is about to be asked for, because the context is getting full. The
+/// request doesn't count as one of the turn.</summary>
+public sealed record SummaryStartedEvent : ChatStreamEvent
+{
+    public static readonly SummaryStartedEvent Instance = new();
+}
+
+/// <summary>The next piece of the summary's text.</summary>
+public sealed record SummaryTokenEvent(string Delta) : ChatStreamEvent;
+
+/// <summary>The summary has worked, and is now in the history in place of the older messages.</summary>
+/// <param name="Summary">What the model wrote, without the facts that the app added.</param>
+public sealed record SummaryCompleteEvent(string Summary) : ChatStreamEvent;
+
+/// <summary>The text of the summary since the last <see cref="SummaryStartedEvent"/> doesn't count any more, and
+/// the history is as it was. Either it is asked for again at once in a short form, after another
+/// <see cref="SummaryStartedEvent"/>, or a pause has dropped it, and it is asked for again once the loop goes
+/// on.</summary>
+public sealed record SummaryDroppedEvent : ChatStreamEvent
+{
+    public static readonly SummaryDroppedEvent Instance = new();
 }
 
 /// <summary>The model has started writing one or more tool calls, which can take a while. Comes

@@ -172,6 +172,7 @@ public class OpenAIChatCompletionClientTests
 
         Assert.That(ex!.Message, Does.Contain("400"));
         Assert.That(ex.Message, Does.Contain("model not found"));
+        Assert.That(ex, Is.Not.InstanceOf<ContextFullException>());
     }
 
     [TestCase("""{"error":{"code":500,"message":"out of memory","type":"server_error"}}""")]
@@ -192,7 +193,61 @@ public class OpenAIChatCompletionClientTests
         });
 
         Assert.That(ex!.Message, Does.Contain("out of memory"));
+        Assert.That(ex, Is.Not.InstanceOf<ContextFullException>());
         Assert.That(events, Is.EqualTo(new[] { new LlmContentDelta("partial") }));
+    }
+
+    // llama.cpp, vLLM in two ways, and OpenAI.
+    [TestCase("""{"error":{"code":400,"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error","n_prompt_tokens":5000,"n_ctx":4096}}""")]
+    [TestCase("""{"object":"error","message":"This model's maximum context length is 4096 tokens. However, you requested 5000 tokens in the messages.","type":"BadRequestError","param":null,"code":400}""")]
+    [TestCase("""{"object":"error","message":"The decoder prompt (length 5000) is longer than the maximum model length of 4096.","type":"BadRequestError","param":null,"code":400}""")]
+    [TestCase("""{"error":{"message":"Your input exceeds the context window of this model.","type":"invalid_request_error","param":"messages","code":"context_length_exceeded"}}""")]
+    public void ContextFull_AsAStatus_ThrowsContextFullException(string body)
+    {
+        var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        }));
+        var client = new OpenAIChatCompletionClient(ClientFor(handler), "test-model");
+
+        var ex = Assert.ThrowsAsync<ContextFullException>(async () =>
+            await Collect(client.StreamAsync(Msgs, Array.Empty<ChatTool>(), CancellationToken.None)));
+
+        Assert.That(ex!.Message, Is.EqualTo($"Chat completion request failed: 400 Bad Request. Body: {body}"));
+    }
+
+    [Test]
+    public void ContextFull_AfterTheFirst500Characters_IsFound()
+    {
+        var body = $$$"""{"error":{"message":"{{{new string('x', 600)}}}","code":"context_length_exceeded"}}""";
+        var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        }));
+        var client = new OpenAIChatCompletionClient(ClientFor(handler), "test-model");
+
+        var ex = Assert.ThrowsAsync<ContextFullException>(async () =>
+            await Collect(client.StreamAsync(Msgs, Array.Empty<ChatTool>(), CancellationToken.None)));
+
+        Assert.That(ex!.Message, Does.Not.Contain("context_length_exceeded").And.EndWith("…"));
+    }
+
+    [TestCase("""{"error":{"code":400,"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error"}}""")]
+    [TestCase("""{"error":{"object":"error","message":"This model's maximum context length is 4096 tokens.","type":"BadRequestError","code":400}}""")]
+    [TestCase("""{"error":{"object":"error","message":"The decoder prompt (length 5000) is longer than the maximum model length of 4096.","type":"BadRequestError","code":400}}""")]
+    [TestCase("""{"error":{"message":"Your input exceeds the context window of this model.","code":"context_length_exceeded"}}""")]
+    public void ContextFull_InsideTheStream_ThrowsContextFullException(string errorFrame)
+    {
+        var sse = Sse(
+            """{"choices":[{"index":0,"delta":{"content":"partial"},"finish_reason":null}]}""",
+            errorFrame);
+        var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(SseResponse(sse)));
+        var client = new OpenAIChatCompletionClient(ClientFor(handler), "test-model");
+
+        var ex = Assert.ThrowsAsync<ContextFullException>(async () =>
+            await Collect(client.StreamAsync(Msgs, Array.Empty<ChatTool>(), CancellationToken.None)));
+
+        Assert.That(ex!.Message, Does.StartWith("The server failed partway through its reply: "));
     }
 
     [Test]

@@ -55,8 +55,10 @@ public sealed class OpenAIChatCompletionClient : IChatCompletionClient
         {
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             var snippet = body.Length > 500 ? body[..500] + "…" : body;
-            throw new HttpRequestException(
-                $"Chat completion request failed: {(int)response.StatusCode} {response.ReasonPhrase}. Body: {snippet}");
+            var message = $"Chat completion request failed: {(int)response.StatusCode} {response.ReasonPhrase}. Body: {snippet}";
+            throw ContextFullException.IsContextFull(body)
+                ? new ContextFullException(message)
+                : new HttpRequestException(message);
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -90,7 +92,12 @@ public sealed class OpenAIChatCompletionClient : IChatCompletionClient
             {
                 // A server that fails after it has started replying can only say so in the stream.
                 if (TryReadError(doc.RootElement, out var error))
-                    throw new HttpRequestException($"The server failed partway through its reply: {error}");
+                {
+                    var message = $"The server failed partway through its reply: {error}";
+                    throw ContextFullException.IsContextFull(payloadText)
+                        ? new ContextFullException(message)
+                        : new HttpRequestException(message);
+                }
 
                 // Usage chunks (OpenAI stream_options.include_usage / vLLM /
                 // llama-server) arrive as their own SSE frame, either with an

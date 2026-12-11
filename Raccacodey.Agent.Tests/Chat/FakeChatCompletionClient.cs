@@ -57,7 +57,7 @@ internal sealed class FakeChatCompletionClient : IChatCompletionClient
         if (reply.Hangs) await Task.Delay(Timeout.Infinite, cancellationToken);
 
         var content = string.Concat(reply.Events.OfType<LlmContentDelta>().Select(delta => delta.Text));
-        yield return new LlmAssistantTurnComplete(content, reply.ToolCalls ?? [], FinishReason: null);
+        yield return new LlmAssistantTurnComplete(content, reply.ToolCalls ?? [], reply.FinishReason);
     }
 }
 
@@ -69,4 +69,5 @@ internal sealed record ScriptedReply(
     IReadOnlyList<LlmToolCallRequest>? ToolCalls = null,
     Exception? Failure = null,
     bool Hangs = false,
-    Task? Gate = null);
+    Task? Gate = null,
+    string? FinishReason = null);

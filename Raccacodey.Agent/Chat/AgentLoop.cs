@@ -12,9 +12,9 @@ namespace Raccacodey.Agent.Chat;
 /// </summary>
 /// <remarks>
 /// A turn that is stopped throws <see cref="OperationCanceledException"/>, and one that fails throws
-/// what went wrong: <see cref="HttpRequestException"/>, or <see cref="IOException"/> when the
-/// connection is lost partway through a reply. Either way the session can be used
-/// for another turn. Only one turn can run on a session at a time.
+/// what went wrong: <see cref="HttpRequestException"/>, <see cref="IOException"/> when the
+/// connection is lost partway through a reply, or <see cref="SummaryFailedException"/>. Either way the session can be
+/// used for another turn. Only one turn can run on a session at a time.
 /// </remarks>
 public sealed class AgentLoop
 {
@@ -24,14 +24,17 @@ public sealed class AgentLoop
     private readonly ToolContext _toolContext;
     private readonly Func<int> _getMaxRoundTrips;
     private readonly LoopPause? _pause;
+    private readonly ContextSummarizer? _summarizer;
 
     /// <param name="getMaxRoundTrips">How many requests one turn or continuation can make to the model. Asked
     /// before each of them, so that a change counts at once.</param>
     /// <param name="pause">Can pause the loop before each request and each tool call, and during a request, which
     /// is then sent again later. A tool that is running goes on. Null if the loop can't be paused.</param>
+    /// <param name="summarizer">Makes room in the context before each request, and when it turns out to be full.
+    /// Null if the chat is never summarized.</param>
     public AgentLoop(
         ChatSession session, IChatCompletionClient client, ToolSet tools, ToolContext toolContext,
-        Func<int> getMaxRoundTrips, LoopPause? pause = null)
+        Func<int> getMaxRoundTrips, LoopPause? pause = null, ContextSummarizer? summarizer = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(client);
@@ -45,6 +48,7 @@ public sealed class AgentLoop
         _toolContext = toolContext;
         _getMaxRoundTrips = getMaxRoundTrips;
         _pause = pause;
+        _summarizer = summarizer;
     }
 
     /// <summary>Runs a turn for a new message. The message is in the history as soon as this
@@ -70,14 +74,38 @@ public sealed class AgentLoop
     private async IAsyncEnumerable<ChatStreamEvent> RunLoopAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        // The last request found the context full, so room is made without the usual conditions.
+        var isFull = false;
+        // The request is sent once more after that. If it finds the context full again, the turn fails or keeps
+        // the reply.
+        var isResent = false;
         for (var roundTrip = 0; roundTrip < _getMaxRoundTrips(); roundTrip++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var paused = await WaitWhilePausedAsync(cancellationToken).ConfigureAwait(false);
+
+            if (_summarizer is not null)
+            {
+                // A summary doesn't count as a request.
+                ChatStreamEvent? last = null;
+                await foreach (var ev in _summarizer
+                                   .MakeRoomAsync(_session, _client, _tools.Definitions, isFull, paused, cancellationToken)
+                                   .ConfigureAwait(false))
+                    yield return last = ev;
+                if (last is SummaryDroppedEvent)
+                {
+                    roundTrip--;
+                    continue;
+                }
+                if (isFull) (isFull, isResent) = (false, true);
+            }
+
             yield return ModelRequestStartedEvent.Instance;
 
             var content = "";
             IReadOnlyList<LlmToolCallRequest> toolCalls = [];
+            string? finishReason = null;
+            LlmUsageUpdate? lastUsage = null;
             var streamed = new StringBuilder();
             var finished = false;
             var isDropped = false;
@@ -99,6 +127,11 @@ public sealed class AgentLoop
                         isDropped = true;
                         break;
                     }
+                    catch (ContextFullException) when (CanMakeRoom(isResent))
+                    {
+                        isFull = true;
+                        break;
+                    }
 
                     switch (reply.Current)
                     {
@@ -118,16 +151,18 @@ public sealed class AgentLoop
                         case LlmUsageUpdate usage:
                             // The reply isn't in the history yet, so the number is for the messages as they are.
                             _session.ReportInputTokens(usage.PromptTokens);
+                            lastUsage = usage;
                             yield return new UsageUpdateEvent(
                                 usage.PromptTokens, usage.CompletionTokens, usage.CachedTokens);
                             break;
                         case LlmAssistantTurnComplete done:
                             content = done.Content;
                             toolCalls = done.ToolCalls;
+                            finishReason = done.FinishReason;
                             break;
                     }
                 }
-                finished = !isDropped;
+                finished = !isDropped && !isFull;
             }
             finally
             {
@@ -138,13 +173,20 @@ public sealed class AgentLoop
                 await reply.DisposeAsync();
             }
 
-            if (isDropped)
+            // A reply that was cut off because the context is full is dropped, as in a pause.
+            if (finished && CanMakeRoom(isResent) && _summarizer!.IsCutOffByContext(finishReason, lastUsage))
+                isFull = true;
+
+            if (isDropped || isFull)
             {
                 yield return ReplyDroppedEvent.Instance;
                 roundTrip--;
                 continue;
             }
 
+            isResent = false;
+            // The reply isn't in the history yet, so this is the count of the request.
+            _summarizer?.RequestWorked(_session.CountInputTokens(_tools.Definitions));
             _session.AppendAssistant(content, toolCalls);
             yield return new AssistantMessageEvent(content, toolCalls);
 
@@ -176,6 +218,9 @@ public sealed class AgentLoop
 
         yield return new TurnCompleteEvent(TurnCompletionReason.RoundTripLimitReached);
     }
+
+    /// <summary>Whether room can be made when the context turns out to be full. The switch is asked each time.</summary>
+    private bool CanMakeRoom(bool isResent) => !isResent && _summarizer is { IsOn: true };
 
     /// <summary>Returns the token that the next pause cancels.</summary>
     private async Task<CancellationToken> WaitWhilePausedAsync(CancellationToken cancellationToken) =>
