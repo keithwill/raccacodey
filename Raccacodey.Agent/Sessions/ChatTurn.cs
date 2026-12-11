@@ -132,7 +132,7 @@ public enum TurnStatus
     /// <summary>The model finished its reply.</summary>
     Completed,
 
-    /// <summary>The model was still calling tools after <see cref="AgentLoop.MaxRoundTrips"/>.</summary>
+    /// <summary>The model was still calling tools after <see cref="Storage.AppSettings.MaxRoundTrips"/>.</summary>
     RoundTripLimitReached,
 
     /// <summary>Stopped by the user, or because the app closed.</summary>

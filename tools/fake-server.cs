@@ -11,8 +11,8 @@
 //
 //   markdown   long Markdown, about 18,000 characters in 6 seconds
 //   reason     reasoning for 3 seconds, then an answer
-//   loop       35 calls of list_directory, one per reply, then an answer. Reaches the round trip limit,
-//              and gets to the end after Continue
+//   loop       105 calls of list_directory without delays, one per reply, then an answer. Reaches the
+//              default limit of round trips, and gets to the end after Continue
 //   twice      two calls of write_file, one per reply, for two files in the folder of "outside", then an
 //              answer
 //   unknown    a call of a tool that doesn't exist, then an answer that quotes the error
@@ -100,8 +100,8 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
 
     string name;
     Func<Task> send;
-    if (Has("loop") && toolResults < 35)
-        (name, send) = ($"loop {toolResults + 1}", () => CallToolAsync(reply, text: null));
+    if (Has("loop") && toolResults < 105)
+        (name, send) = ($"loop {toolResults + 1}", () => CallToolAsync(reply, text: null, delay: 0));
     else if (Has("twice") && toolResults < 2)
         (name, send) = ($"twice {toolResults + 1}", () => CallToolAsync(
             reply, tool: "write_file", arguments: WriteArguments(OutsidePath($"twice-{toolResults + 1}.txt"))));
@@ -279,7 +279,8 @@ static async Task ReasonAsync(Reply reply)
 
 // The arguments arrive in pieces, as they do from a real server.
 static async Task CallToolAsync(
-    Reply reply, string? text = "I will use a tool.", string tool = "list_directory", string[]? arguments = null)
+    Reply reply, string? text = "I will use a tool.", string tool = "list_directory", string[]? arguments = null,
+    int delay = 100)
 {
     if (text is not null) await reply.TextAsync(text, 30);
     await reply.DeltaAsync(new
@@ -291,7 +292,7 @@ static async Task CallToolAsync(
     });
     foreach (var piece in arguments ?? ["{\"pa", "th\": ", "\".\"}"])
     {
-        await Task.Delay(100, reply.Stopped);
+        await Task.Delay(delay, reply.Stopped);
         await reply.DeltaAsync(new { tool_calls = new[] { new { index = 0, function = new { arguments = piece } } } });
     }
     await reply.EndAsync("tool_calls");

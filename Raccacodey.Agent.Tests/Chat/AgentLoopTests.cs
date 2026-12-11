@@ -13,6 +13,7 @@ public class AgentLoopTests
     private FakeChatCompletionClient _llm = null!;
     private StubTool _tool = null!;
     private AgentLoop _loop = null!;
+    private int _maxRoundTrips;
 
     [SetUp]
     public void SetUp()
@@ -20,7 +21,8 @@ public class AgentLoopTests
         _session = new ChatSession("sys");
         _llm = new FakeChatCompletionClient();
         _tool = new StubTool("read_file");
-        _loop = new AgentLoop(_session, _llm, new ToolSet([_tool]), Context);
+        _maxRoundTrips = 10;
+        _loop = new AgentLoop(_session, _llm, new ToolSet([_tool]), Context, () => _maxRoundTrips);
     }
 
     [Test]
@@ -115,21 +117,43 @@ public class AgentLoopTests
     [Test]
     public async Task RoundTripLimit_EndsTheTurn_AndContinuingResumesIt()
     {
-        for (var i = 0; i < AgentLoop.MaxRoundTrips; i++)
-            _llm.EnqueueToolCall($"c{i}", "read_file", "{}");
+        _maxRoundTrips = 3;
+        EnqueueToolCalls(5);
         _llm.EnqueueText("all done");
 
         var events = await CollectAsync(_loop.RunTurnAsync("loop"));
 
         Assert.That(events[^1], Is.EqualTo(new TurnCompleteEvent(TurnCompletionReason.RoundTripLimitReached)));
-        Assert.That(_llm.Requests, Has.Count.EqualTo(30));
-        Assert.That(_llm.RepliesLeft, Is.EqualTo(1));
+        Assert.That(_llm.Requests, Has.Count.EqualTo(3));
         var before = History();
 
+        // As many again, so this just gets to the end.
         var resumed = await CollectAsync(_loop.ContinueTurnAsync());
 
         Assert.That(resumed[^1], Is.EqualTo(new TurnCompleteEvent(TurnCompletionReason.AssistantReply)));
-        Assert.That(History(), Is.EqualTo(before.Append("Assistant: all done")));
+        Assert.That(_llm.Requests, Has.Count.EqualTo(6));
+        Assert.That(History(), Is.EqualTo(before.Concat(
+            ["Assistant: ", "Tool c3: read_file ok", "Assistant: ", "Tool c4: read_file ok", "Assistant: all done"])));
+    }
+
+    [TestCase(5, 5)]
+    [TestCase(3, 3)]
+    // Lower than what the turn has made already.
+    [TestCase(1, 2)]
+    public async Task RoundTripLimit_ThatChangesDuringATurn_CountsAtOnce(int changed, int expectedRequests)
+    {
+        _maxRoundTrips = 4;
+        EnqueueToolCalls(8);
+
+        var events = new List<ChatStreamEvent>();
+        await foreach (var ev in _loop.RunTurnAsync("loop"))
+        {
+            events.Add(ev);
+            if (ev is ToolCallResultEvent { CallId: "c1" }) _maxRoundTrips = changed;
+        }
+
+        Assert.That(events[^1], Is.EqualTo(new TurnCompleteEvent(TurnCompletionReason.RoundTripLimitReached)));
+        Assert.That(_llm.Requests, Has.Count.EqualTo(expectedRequests));
     }
 
     [Test]
@@ -342,6 +366,11 @@ public class AgentLoopTests
 
     private static List<ChatStreamEvent> ToolEvents(IEnumerable<ChatStreamEvent> events) =>
         events.Where(ev => ev is ToolCallStartedEvent or ToolCallResultEvent).ToList();
+
+    private void EnqueueToolCalls(int count)
+    {
+        for (var i = 0; i < count; i++) _llm.EnqueueToolCall($"c{i}", "read_file", "{}");
+    }
 
     private List<string> History() => Describe(_session.Messages);
 

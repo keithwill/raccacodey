@@ -18,25 +18,29 @@ namespace Raccacodey.Agent.Chat;
 /// </remarks>
 public sealed class AgentLoop
 {
-    /// <summary>How many requests one turn or continuation can make to the model.</summary>
-    public const int MaxRoundTrips = 30;
-
     private readonly ChatSession _session;
     private readonly IChatCompletionClient _client;
     private readonly ToolSet _tools;
     private readonly ToolContext _toolContext;
+    private readonly Func<int> _getMaxRoundTrips;
 
-    public AgentLoop(ChatSession session, IChatCompletionClient client, ToolSet tools, ToolContext toolContext)
+    /// <param name="getMaxRoundTrips">How many requests one turn or continuation can make to the model. Asked
+    /// before each of them, so that a change counts at once.</param>
+    public AgentLoop(
+        ChatSession session, IChatCompletionClient client, ToolSet tools, ToolContext toolContext,
+        Func<int> getMaxRoundTrips)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(tools);
         ArgumentNullException.ThrowIfNull(toolContext);
+        ArgumentNullException.ThrowIfNull(getMaxRoundTrips);
 
         _session = session;
         _client = client;
         _tools = tools;
         _toolContext = toolContext;
+        _getMaxRoundTrips = getMaxRoundTrips;
     }
 
     /// <summary>Runs a turn for a new message. The message is in the history as soon as this
@@ -62,7 +66,7 @@ public sealed class AgentLoop
     private async IAsyncEnumerable<ChatStreamEvent> RunLoopAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        for (var roundTrip = 0; roundTrip < MaxRoundTrips; roundTrip++)
+        for (var roundTrip = 0; roundTrip < _getMaxRoundTrips(); roundTrip++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             yield return ModelRequestStartedEvent.Instance;

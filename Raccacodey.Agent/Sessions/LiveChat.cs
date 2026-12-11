@@ -400,7 +400,9 @@ public sealed class LiveChat
                 workingFolder, ScratchFolder, files, shell, commands,
                 new ProcessAccess(_dependencies.Processes, FollowProcess, UnfollowProcess),
                 text => ReportOutput(turn, text));
-            var loop = new AgentLoop(_session, _dependencies.CreateClient(server), _dependencies.Tools, context);
+            var loop = new AgentLoop(
+                _session, _dependencies.CreateClient(server), _dependencies.Tools, context,
+                () => _dependencies.GetSettings().GetMaxRoundTrips());
             _ = FindContextSizeAsync(server);
 
             await foreach (var ev in loop.ContinueTurnAsync(cancellationToken).ConfigureAwait(false))

@@ -33,7 +33,8 @@ public class SettingsStoreTests
         var store = new SettingsStore(_paths);
         store.Update(_ => new AppSettings(new ServerSettings("http://old/v1")));
         var settings = new AppSettings(
-            new ServerSettings("http://localhost:8080/v1", "secret", "qwen"), Shell: ShellKind.Sh, SystemPrompt: "Be brief.");
+            new ServerSettings("http://localhost:8080/v1", "secret", "qwen"), Shell: ShellKind.Sh, SystemPrompt: "Be brief.",
+            MaxRoundTrips: 5);
 
         store.Update(_ => settings);
 
@@ -50,7 +51,8 @@ public class SettingsStoreTests
             new ServerSettings("http://localhost/v1", "secret", "qwen"),
             new PermissionSettings(AskBeforeEdits: true, AllowedCommands: ["dotnet build"]),
             ShellKind.GitBash,
-            "Be brief."));
+            "Be brief.",
+            5));
 
         using var json = JsonDocument.Parse(File.ReadAllText(_paths.SettingsFile));
         var server = json.RootElement.GetProperty("server");
@@ -65,7 +67,53 @@ public class SettingsStoreTests
             Assert.That(permissions.GetProperty("allowedCommands")[0].GetString(), Is.EqualTo("dotnet build"));
             Assert.That(json.RootElement.GetProperty("shell").GetString(), Is.EqualTo("gitBash"));
             Assert.That(json.RootElement.GetProperty("systemPrompt").GetString(), Is.EqualTo("Be brief."));
+            Assert.That(json.RootElement.GetProperty("maxRoundTrips").GetInt32(), Is.EqualTo(5));
         });
+    }
+
+    [Test]
+    public void FileFromBeforeThereWasALimit_IsReadAndSavedWithoutOne()
+    {
+        File.WriteAllText(_paths.SettingsFile, """
+            {
+              "server": {
+                "url": "http://localhost/v1"
+              },
+              "permissions": {
+                "askBeforeEdits": true,
+                "allowAllCommands": false
+              },
+              "shell": "gitBash",
+              "systemPrompt": "Be brief."
+            }
+            """);
+
+        var store = new SettingsStore(_paths);
+
+        Assert.That(store.Current, Is.EqualTo(new AppSettings(
+            new ServerSettings("http://localhost/v1"), new PermissionSettings(AskBeforeEdits: true),
+            ShellKind.GitBash, "Be brief.")));
+        Assert.That(store.Current.GetMaxRoundTrips(), Is.EqualTo(100));
+        store.Update(settings => settings);
+        Assert.That(File.ReadAllText(_paths.SettingsFile), Does.Not.Contain("oundTrips"));
+    }
+
+    [TestCase("-1", 1)]
+    [TestCase("0", 1)]
+    [TestCase("7", 7)]
+    [TestCase("20000", 10_000)]
+    [TestCase("99999999999999999999", 10_000)]
+    [TestCase("-1e999", 1)]
+    [TestCase("null", 100)]
+    public void RoundTripLimitOfAnEditedFile_CountsAsTheNearestOne(string written, int expected)
+    {
+        File.WriteAllText(_paths.SettingsFile,
+            $$"""{ "server": { "url": "http://localhost/v1" }, "maxRoundTrips": {{written}} }""");
+
+        var settings = new SettingsStore(_paths).Current;
+
+        Assert.That(settings.GetMaxRoundTrips(), Is.EqualTo(expected));
+        Assert.That(settings.Server, Is.Not.Null);
     }
 
     [Test]
@@ -120,6 +168,7 @@ public class SettingsStoreTests
     [TestCase("{ \"server\": \"http://localhost\" }")]
     [TestCase("{ \"server\": { \"model\": \"qwen\" } }")]
     [TestCase("{ \"server\": { \"url\": null } }")]
+    [TestCase("{ \"maxRoundTrips\": \"many\" }")]
     public void InvalidFileIsSetAside(string content)
     {
         File.WriteAllText(_paths.SettingsFile, content);

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Llm;
 
@@ -9,12 +11,24 @@ namespace Raccacodey.Agent.Storage;
 /// <param name="Shell">The shell that commands run in. Null means the automatic choice.</param>
 /// <param name="SystemPrompt">The text that new chats use in place of
 /// <see cref="Chat.SystemPrompt.BuiltInText"/>. Null or blank means the built-in one.</param>
+/// <param name="MaxRoundTrips">How many requests to the model one turn or continuation can make before it
+/// pauses. Null means the default. One that was edited in the file may be out of range, so use
+/// <see cref="GetMaxRoundTrips"/>.</param>
 public sealed record AppSettings(
     ServerSettings? Server = null,
     PermissionSettings? Permissions = null,
     ShellKind? Shell = null,
-    string? SystemPrompt = null)
+    string? SystemPrompt = null,
+    [property: JsonConverter(typeof(AnySizeInt32Converter))] int? MaxRoundTrips = null)
 {
+    public const int DefaultMaxRoundTrips = 100;
+    public const int LowestMaxRoundTrips = 1;
+    public const int HighestMaxRoundTrips = 10_000;
+
+    /// <summary>The limit that counts. Not a property, because that would be saved too.</summary>
+    public int GetMaxRoundTrips() =>
+        Math.Clamp(MaxRoundTrips ?? DefaultMaxRoundTrips, LowestMaxRoundTrips, HighestMaxRoundTrips);
+
     /// <summary>Changes the text for new chats. Blank text and the built-in one aren't saved, so that the
     /// app can still improve its own.</summary>
     public AppSettings WithSystemPrompt(string? text) => this with
@@ -47,4 +61,15 @@ public sealed record PermissionSettings(
 
     public PermissionSettings WithoutPrefix(string prefix) =>
         this with { AllowedCommands = [.. GetPrefixes().Where(saved => saved != prefix)] };
+}
+
+/// <summary>Reads a number that doesn't fit as the nearest one that does. Otherwise it would make the whole
+/// settings file invalid.</summary>
+internal sealed class AnySizeInt32Converter : JsonConverter<int>
+{
+    public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TryGetInt32(out var value) ? value : (int)Math.Clamp(reader.GetDouble(), int.MinValue, int.MaxValue);
+
+    public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) =>
+        writer.WriteNumberValue(value);
 }

@@ -60,6 +60,6 @@ public enum TurnCompletionReason
     /// <summary>The model replied without calling a tool.</summary>
     AssistantReply,
 
-    /// <summary>The model was still calling tools after <see cref="AgentLoop.MaxRoundTrips"/>.</summary>
+    /// <summary>The model was still calling tools after <see cref="Storage.AppSettings.MaxRoundTrips"/>.</summary>
     RoundTripLimitReached,
 }

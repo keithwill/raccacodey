@@ -207,16 +207,36 @@ public class LiveChatTests
     [Test]
     public async Task RoundTripLimit_CanBeContinued()
     {
-        for (var i = 0; i < AgentLoop.MaxRoundTrips; i++) _chats.Llm.EnqueueToolCall("c", "read_file", "{}");
+        for (var i = 0; i < 100; i++) _chats.Llm.EnqueueToolCall("c", "read_file", "{}");
         _chats.Llm.EnqueueText("done");
 
         await _chat.SendAsync("loop");
+        Assert.That(_chats.Llm.Requests, Has.Count.EqualTo(100));
         Assert.That(_chat.Turns[0].Status, Is.EqualTo(TurnStatus.RoundTripLimitReached));
         Assert.That(Describe(_chat.Turns[0]), Has.All.EqualTo("read_file Succeeded: read_file ok"));
 
         await _chat.ContinueAsync();
         Assert.That(_chat.Turns.Single().Status, Is.EqualTo(TurnStatus.Completed));
         Assert.That(Describe(_chat.Turns[0])[^1], Is.EqualTo("text: done"));
+    }
+
+    [Test]
+    public async Task RoundTripLimit_IsTakenFromTheSettings_AlsoDuringATurn()
+    {
+        for (var i = 0; i < 10; i++) _chats.Llm.EnqueueToolCall("c", "read_file", "{}");
+        _chats.Settings = _chats.Settings with { MaxRoundTrips = 2 };
+
+        await _chat.SendAsync("loop");
+        Assert.That(_chat.Turns[0].Status, Is.EqualTo(TurnStatus.RoundTripLimitReached));
+        Assert.That(_chats.Llm.Requests, Has.Count.EqualTo(2));
+
+        _chat.Changed += () =>
+        {
+            if (_chats.Llm.Requests.Count == 3) _chats.Settings = _chats.Settings with { MaxRoundTrips = 4 };
+        };
+        await _chat.ContinueAsync();
+        Assert.That(_chat.Turns[0].Status, Is.EqualTo(TurnStatus.RoundTripLimitReached));
+        Assert.That(_chats.Llm.Requests, Has.Count.EqualTo(6));
     }
 
     [Test]

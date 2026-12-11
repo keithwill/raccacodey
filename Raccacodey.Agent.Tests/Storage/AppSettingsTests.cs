@@ -16,6 +16,15 @@ public class AppSettingsTests
     public void BlankAndBuiltInPromptsAreNotKept(string? text) =>
         Assert.That(new AppSettings(SystemPrompt: "Be brief.").WithSystemPrompt(text).SystemPrompt, Is.Null);
 
+    [TestCase(null, 100)]
+    [TestCase(5, 5)]
+    [TestCase(0, 1)]
+    [TestCase(-7, 1)]
+    [TestCase(10_000, 10_000)]
+    [TestCase(10_001, 10_000)]
+    public void RoundTripLimit_HasADefaultAndStaysInItsRange(int? saved, int expected) =>
+        Assert.That(new AppSettings(MaxRoundTrips: saved).GetMaxRoundTrips(), Is.EqualTo(expected));
+
     [Test]
     public void PrefixIsAddedOnceAndNormalized()
     {

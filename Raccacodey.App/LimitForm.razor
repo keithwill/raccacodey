@@ -1,0 +1,41 @@
+@* How long a turn can go on before it pauses. Saved when the field is left, or with Enter. *@
+@inject SettingsStore Settings
+@inject ISnackbar Snackbar
+
+@* The key makes a new field, with the saved number, after something that wasn't saved. *@
+<MudNumericField @key="_resets" @ref="_field" T="int?" Value="Saved" ValueChanged="Save"
+                 Min="AppSettings.LowestMaxRoundTrips" Max="AppSettings.HighestMaxRoundTrips" HideSpinButtons="true"
+                 Label="Pause after this many requests to the model" Placeholder="@AppSettings.DefaultMaxRoundTrips.ToString()"
+                 ShrinkLabel="true" Variant="Variant.Outlined" autocomplete="off" />
+<div class="hint">
+    This is for a model that goes in circles. You can let it continue after the pause. The limit also counts for
+    each subagent. If the field is empty, it is @AppSettings.DefaultMaxRoundTrips.
+</div>
+
+@code {
+    private MudNumericField<int?>? _field;
+    private int _resets;
+
+    // The file can have a number that is out of range.
+    private int? Saved => Settings.Current.MaxRoundTrips is null ? null : Settings.Current.GetMaxRoundTrips();
+
+    private void Save(int? limit)
+    {
+        // Text that isn't a whole number comes as null too, but must not bring back the default.
+        if (limit is null && _field?.ConversionError == true)
+        {
+            _resets++;
+            return;
+        }
+
+        try
+        {
+            Settings.Update(settings => settings with { MaxRoundTrips = limit });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _resets++;
+            Snackbar.Add($"The settings can't be saved. Details: {ex.Message}", Severity.Error);
+        }
+    }
+}
