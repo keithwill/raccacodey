@@ -264,11 +264,11 @@ Each step is one commit. All tests pass at the end of every step, and the build 
 
 After step 6, with the Windows publish and your usual model:
 
-- [ ] Work in one chat until it is summarized by itself. Read the summary on the card. Does it have everything that matters?
-- [ ] See whether the model goes on with the task, or starts again and reads the same files.
-- [ ] Ask about something from before the summary, such as a decision or a wish you had.
-- [ ] Compare the time of a summary with that of a normal reply. Nearly all of its prompt should come from the server's cache.
-- [ ] Use the button after a finished task, and start another one in the same chat.
+- [x] Work in one chat until it is summarized by itself. Read the summary on the card. Does it have everything that matters?
+- [x] See whether the model goes on with the task, or starts again and reads the same files.
+- [x] Ask about something from before the summary, such as a decision or a wish you had.
+- [x] Compare the time of a summary with that of a normal reply. Nearly all of its prompt should come from the server's cache.
+- [x] Use the button after a finished task, and start another one in the same chat.
 
 ## Open risks
 
