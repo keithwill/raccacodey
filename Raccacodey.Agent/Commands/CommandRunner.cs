@@ -25,14 +25,14 @@ internal static class CommandRunner
 
     /// <summary>Runs a longer command, which comes through standard input and is read up to the end, so the
     /// command itself gets no input. It can see its own text in <c>$REPLY</c>, but its programs can't. This
-    /// isn't used for every command, because a timeout or Stop then doesn't reach a program of Git Bash
-    /// that comes last, such as <c>sleep</c>.</summary>
+    /// isn't used for every command, because of that, and because syntax errors then start with
+    /// <c>eval:</c>.</summary>
     private const string RunCommandFromInput = "read -r -d ''; eval -- \"$REPLY\"";
 
     /// <summary>Throws <see cref="Win32Exception"/> if the shell can't be started, and
     /// <see cref="OperationCanceledException"/> if it was stopped. On a timeout or when stopped, the
-    /// shell and what it started are killed. A process whose parent has already ended isn't
-    /// found, and goes on.</summary>
+    /// shell and everything it started are killed, except that a process whose parent has already ended is
+    /// only found on Windows. What a command leaves behind when it ends normally goes on.</summary>
     /// <param name="scratchFolder">Where long output is saved.</param>
     /// <param name="reportOutput">Gets the output while the command runs, line by line. It is called by one
     /// thread at a time, and not any more once this has ended.</param>
@@ -57,6 +57,7 @@ internal static class CommandRunner
             process.Dispose();
             throw;
         }
+        using var group = ProcessGroup.Attach(process, endsWithApp: false);
 
         // Not awaited, so that a shell that doesn't read can't hold up the timeout. It ends with the shell.
         _ = SendInputAsync(process.StandardInput.BaseStream, IsSentAsInput(shell, command) ? command : "");
@@ -80,7 +81,7 @@ internal static class CommandRunner
                 }
                 catch (OperationCanceledException)
                 {
-                    Kill(process);
+                    group.Kill();
                     await WaitForOutputAsync(reading, CancellationToken.None).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                 }
@@ -172,18 +173,6 @@ internal static class CommandRunner
         }
         catch (TimeoutException)
         {
-        }
-    }
-
-    private static void Kill(Process process)
-    {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or AggregateException)
-        {
-            // It has just ended, or a part of it can't be killed.
         }
     }
 

@@ -296,6 +296,54 @@ public class CommandRunnerTests(ShellKind kind)
         Assert.That(result.Output, Does.Contain("done"));
     }
 
+    [Platform("Win", Reason = "Elsewhere a process that has lost its parent isn't found.")]
+    [Test]
+    public async Task TimeoutAndStop_EndEverything([Values] bool stops)
+    {
+        using var programs = new SlowPrograms(IsPowerShell);
+        // In Git Bash, the program also loses its parent in the first two.
+        List<string> commands =
+        [
+            $"{programs.Wait}; echo x",
+            $"{programs.Wait} | cat",
+            $"{programs.LeaveBehind}; {programs.Wait}",
+        ];
+        // Git Bash gets a command in another way from 8,000 bytes on.
+        if (kind == ShellKind.GitBash)
+            commands.AddRange([.. commands.Select(command => $"{command} # {new string('x', 10_000)}")]);
+        using var stop = new CancellationTokenSource();
+
+        // At once, so that there is only one timeout to wait for.
+        var runs = Task.WhenAll(commands.Select(command => CommandRunner.RunAsync(
+            _shell, command, _folder.Path, _folder.Path, TimeSpan.FromSeconds(stops ? 60 : 10), _ => { }, stop.Token)));
+        programs.WaitForRunning(commands.Count / 3 * 4);
+        Assert.That(runs.IsCompleted, Is.False);
+        if (stops)
+        {
+            await stop.CancelAsync();
+            Assert.That(async () => await runs, Throws.InstanceOf<OperationCanceledException>());
+        }
+        else
+        {
+            Assert.That(await runs, Is.All.EqualTo(new CommandResult(null, "", IsStillWriting: false)));
+        }
+
+        Assert.That(programs.FindRunning(), Is.Empty);
+    }
+
+    [Platform("Win", Reason = "The programs are only found there.")]
+    [Test]
+    public async Task ProcessLeftBehind_GoesOnAfterTheCommandHasEnded()
+    {
+        using var programs = new SlowPrograms(IsPowerShell);
+
+        var result = await RunAsync($"{programs.LeaveBehind}; echo done");
+
+        Assert.That(result.ExitCode, Is.Zero);
+        Assert.That(result.Output, Is.EqualTo("done"));
+        Assert.That(programs.FindRunning(), Has.Length.EqualTo(1));
+    }
+
     [Test]
     public void ShellThatCannotBeStarted_Throws()
     {
