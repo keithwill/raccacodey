@@ -203,7 +203,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
     - The settings page works as before, also Escape and the focus. Typed text is still in the composer after closing either page.
     - The window stays quick with a process that writes thousands of lines a second.
 
-- [ ] **6. Publish and document**
+- [x] **6. Publish and document** (589d052)
   - Publish for `win-x64`, `linux-x64` and `osx-arm64` as before. Run the Windows publish and repeat the checks of step 5.
   - Update `README.md`: what background processes are, that all chats share them, the page, when they are stopped, where their output is and that it is gone after the next start, and that a timeout and Stop now end everything on Windows. Remove that background processes can't be started.
   - Update `design.md`: the status, a link to this plan in the build order, and the Processes page, notes, names, the output files in [Storage](../design.md#storage), and deleting a chat. If the app crashes, processes are only left running on Linux and macOS. The risk "Processes that outlive their command" now only holds there.
