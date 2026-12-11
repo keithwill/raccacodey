@@ -1,4 +1,5 @@
 using System.Text;
+using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
@@ -513,6 +514,102 @@ public class ChatUndoTests
         Assert.That(Directory.Exists(_chats.Paths.SessionFolder(_chat.Id)), Is.False);
     }
 
+    [Test]
+    public async Task ChangesOfTheChatAndItsSubagent_AreUndoneTogether()
+    {
+        foreach (var name in new[] { "a.txt", "b.txt", "c.txt" }) _work.WriteFile(name, "old");
+        await SendAsync(Write("a.txt", "new"), Delete("b.txt"), Write("created.txt", "new"), Write("c.txt", "new"));
+        GiveToSubagent(1, 2);
+        Assert.That(_chat.Turns[0].ChangedFiles,
+            Is.EqualTo(new[] { Real("a.txt"), Real("b.txt"), Real("created.txt"), Real("c.txt") }));
+
+        var result = await UndoAsync(0);
+
+        AssertUndone(result);
+        Assert.That(result.PutBack, Is.EqualTo(_chat.Turns[0].ChangedFiles));
+        Assert.That(new[] { Read("a.txt"), Read("b.txt"), Read("c.txt") }, Is.All.EqualTo("old"));
+        Assert.That(Read("created.txt"), Is.Null);
+        Assert.That(SavedNotes()!.Single(), Does.Contain(": a.txt, b.txt, created.txt, c.txt."));
+    }
+
+    [Test]
+    public async Task TurnWithOnlyChangesOfASubagent_CanBeUndoneAfterARestart()
+    {
+        _work.WriteFile("a.txt", "one");
+        await SendAsync(Write("a.txt", "two"), Write("a.txt", "three"));
+        GiveToSubagent(0, 1);
+        _chats.Store.WriteChat(_chat.Id, _chats.Store.ReadChat(_chat.Id) with { Turns = [SavedTurn.From(_chat.Turns[0])] });
+        _chats.Reload();
+        _chat = await _chats.OpenAsync(_chat.Id);
+        Assert.That(Calls(0).Select(call => call.Change), Is.All.Null);
+        Assert.That(_chat.Turns[0].CanUndo, Is.True);
+
+        AssertUndone(await UndoAsync(0));
+
+        Assert.That(Read("a.txt"), Is.EqualTo("one"));
+        _chats.Reload();
+        _chat = await _chats.OpenAsync(_chat.Id);
+        Assert.That(_chat.Turns[0].IsUndone, Is.True);
+        Assert.That(_chat.Turns[0].CanUndo, Is.False);
+    }
+
+    // Which of the three changes the subagent made.
+    [TestCase(0, true)]
+    [TestCase(1, true)]
+    [TestCase(2, true)]
+    [TestCase(0, false)]
+    [TestCase(1, false)]
+    [TestCase(2, false)]
+    public async Task FileChangedByTheChatAndItsSubagent_GoesBackToBeforeTheFirstChange(int ofSubagent, bool exists)
+    {
+        if (exists) _work.WriteFile("a.txt", "one");
+        await SendAsync(Write("a.txt", "two"), Write("a.txt", "three"), Write("a.txt", "four"));
+        GiveToSubagent(ofSubagent);
+        Assert.That(_chat.Turns[0].ChangedFiles, Is.EqualTo(new[] { Real("a.txt") }));
+
+        AssertUndone(await UndoAsync(0));
+
+        Assert.That(Read("a.txt"), Is.EqualTo(exists ? "one" : null));
+    }
+
+    [Test]
+    public async Task FileOfASubagentChangedAfterTheTurn_IsOnlyReplacedWhenAllowed()
+    {
+        _work.WriteFile("a.txt", "old");
+        _work.WriteFile("b.txt", "old");
+        await SendAsync(Write("a.txt", "new"), Write("b.txt", "new"));
+        GiveToSubagent(1);
+        _work.WriteFile("b.txt", "user");
+
+        var asked = await UndoAsync(0);
+
+        Assert.That(asked.IsUndone, Is.False);
+        Assert.That(asked.ChangedSince, Is.EqualTo(new[] { Real("b.txt") }));
+        Assert.That(Read("a.txt"), Is.EqualTo("new"));
+        Assert.That(Read("b.txt"), Is.EqualTo("user"));
+
+        AssertUndone(await UndoAsync(0, Real("b.txt")));
+        Assert.That(Read("a.txt"), Is.EqualTo("old"));
+        Assert.That(Read("b.txt"), Is.EqualTo("old"));
+    }
+
+    [Test]
+    public async Task FileTheUserEditedBetweenTheChatAndItsSubagent_IsAskedAbout()
+    {
+        _work.WriteFile("a.txt", "one");
+        await SendAsync(
+            Write("a.txt", "two"),
+            files =>
+            {
+                _work.WriteFile("a.txt", "user");
+                return Write("a.txt", "three")(files);
+            });
+        GiveToSubagent(1);
+
+        Assert.That((await UndoAsync(0)).ChangedSince, Is.EqualTo(new[] { Real("a.txt") }));
+        Assert.That(Read("a.txt"), Is.EqualTo("three"));
+    }
+
     private static void AssertUndone(UndoResult result)
     {
         Assert.That(result.Failures, Is.Empty);
@@ -548,6 +645,23 @@ public class ChatUndoTests
     /// <summary>Makes a change look as if the app had ended before it was finished.</summary>
     private static void Interrupt(ToolCallItem call) =>
         call.Change = call.Change! with { After = null, IsFinished = false };
+
+    /// <summary>Makes it look as if a subagent had made the changes of these calls of the first turn. It is
+    /// on the card of the first of them.</summary>
+    private void GiveToSubagent(params int[] calls)
+    {
+        var subagent = new ChatTurn("task");
+        var cards = Calls(0);
+        foreach (var i in calls)
+        {
+            var call = new ToolCallItem($"s{i}", "write_file", "{}") { Change = cards[i].Change };
+            call.Finish(isError: false, "ok");
+            subagent.AddItem(call);
+            cards[i].Change = null;
+        }
+        subagent.Complete(TurnCompletionReason.AssistantReply);
+        cards[calls[0]].Subagent = subagent;
+    }
 
     private List<ToolCallItem> Calls(int turn) => [.. _chat.Turns[turn].Items.OfType<ToolCallItem>()];
 

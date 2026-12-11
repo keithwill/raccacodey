@@ -6,7 +6,8 @@ namespace Raccacodey.Agent.Sessions;
 
 /// <summary>
 /// One message from the user and everything that came of it, as the chat shows it. It is written by
-/// the thread that runs the turn while the UI reads it.
+/// the thread that runs the turn while the UI reads it. The work of a subagent is a turn too, on the card
+/// of the call that started it. Its message is the prompt.
 /// </summary>
 public sealed class ChatTurn
 {
@@ -37,8 +38,8 @@ public sealed class ChatTurn
     /// the history can then end with part of a reply. An undone one can't either.</summary>
     public bool CanContinue => !IsUndone && Status is TurnStatus.RoundTripLimitReached or TurnStatus.Failed;
 
-    /// <summary>The real paths of the files that the turn changed, in the order it first did. Those in
-    /// the scratch folder aren't included.</summary>
+    /// <summary>The real paths of the files that the turn and its subagents changed, in the order they
+    /// first did. Those in the scratch folder aren't included.</summary>
     public IReadOnlyList<string> ChangedFiles =>
         [.. Changes.Select(change => change.Path).Distinct(StringComparer.FromComparison(WriteRules.PathComparison))];
 
@@ -52,8 +53,8 @@ public sealed class ChatTurn
     /// <summary>What the user has allowed until the turn ends.</summary>
     internal TurnAllowance Allowance { get; } = new();
 
-    /// <summary>What the turn did to files, oldest first.</summary>
-    internal IEnumerable<FileChange> Changes => Items.OfType<ToolCallItem>().Select(call => call.Change).OfType<FileChange>();
+    /// <summary>What the turn and its subagents did to files, oldest first.</summary>
+    internal IEnumerable<FileChange> Changes => Items.OfType<ToolCallItem>().SelectMany(call => call.Changes);
 
     /// <summary>The last item. Unlike <see cref="Items"/> this copies nothing, which matters because
     /// it is needed for every token.</summary>
@@ -216,6 +217,19 @@ public sealed class ToolCallItem(string callId, string toolName, string argument
     /// <summary>What the call did to a file. Null if it changed none, or only one in the scratch
     /// folder.</summary>
     public FileChange? Change { get; internal set; }
+
+    /// <summary>The work of the subagent that the call started. Null if it started none.</summary>
+    public ChatTurn? Subagent { get; internal set; }
+
+    /// <summary>What the call did to files, with everything its subagent did, oldest first.</summary>
+    internal IEnumerable<FileChange> Changes
+    {
+        get
+        {
+            if (Change is { } change) yield return change;
+            foreach (var ofSubagent in Subagent?.Changes ?? []) yield return ofSubagent;
+        }
+    }
 
     /// <summary>The last 200 lines that the tool has reported while it ran. Empty if it reported nothing.
     /// It isn't saved, because <see cref="Result"/> has what matters once the call has ended.</summary>

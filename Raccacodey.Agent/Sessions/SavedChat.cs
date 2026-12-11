@@ -97,7 +97,8 @@ internal abstract record SavedTurnItem
         AssistantTextItem text => new SavedText(text.Text),
         ReasoningItem reasoning => new SavedReasoning(reasoning.Text),
         ToolCallItem call => new SavedToolCall(
-            call.CallId, call.ToolName, call.ArgumentsJson, call.State, call.Result, call.Change),
+            call.CallId, call.ToolName, call.ArgumentsJson, call.State, call.Result, call.Change,
+            call.Subagent is { } subagent ? SavedTurn.From(subagent) : null),
         _ => throw new ArgumentException($"There is no saved form of {item.GetType().Name}.", nameof(item)),
     };
 
@@ -114,17 +115,24 @@ internal sealed record SavedReasoning(string Text) : SavedTurnItem
     public override ChatTurnItem ToItem() => new ReasoningItem(Text);
 }
 
+/// <param name="Subagent">The work of the subagent that the call started. Null if it started none, and in
+/// chats from before there were subagents.</param>
 internal sealed record SavedToolCall(
     string CallId,
     string ToolName,
     string ArgumentsJson,
     ToolCallState State,
     string? Result = null,
-    FileChange? Change = null) : SavedTurnItem
+    FileChange? Change = null,
+    SavedTurn? Subagent = null) : SavedTurnItem
 {
     public override ChatTurnItem ToItem()
     {
-        var call = new ToolCallItem(CallId, ToolName, ArgumentsJson) { Change = Change };
+        var call = new ToolCallItem(CallId, ToolName, ArgumentsJson)
+        {
+            Change = Change,
+            Subagent = Subagent?.ToTurn(),
+        };
         if (State != ToolCallState.Pending) call.Finish(State == ToolCallState.Failed, Result);
         return call;
     }
