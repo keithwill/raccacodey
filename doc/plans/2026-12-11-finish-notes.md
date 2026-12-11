@@ -15,3 +15,10 @@ What each step of the [plan](2026-12-11-finish.md) learned that later steps need
 - **The script**: `python tools/make-icon.py` from the repository's root, or `--edge <path>` for another Edge or Chrome. It writes `Raccacodey.App/Icon/raccacodey.ico` (16 to 256, nine sizes) and `raccacodey.png` (256), and stops if a corner isn't transparent.
 - **Edge**: `--default-background-color=00000000` gives a transparent background, with no margin, so Pillow needs no trimming. Each size is drawn in the top left of a 400-pixel page, because the headless window has a minimum size, and cut out.
 - **Output**: the project copies both files next to the exe, as `raccacodey.ico` and `raccacodey.png` in `bin/...` and the publish folder. `Program.cs` sets the window's icon from there, and skips it if the file is missing; that was checked by renaming the `.ico`. Explorer, the taskbar and Alt+Tab haven't been looked at yet, so step 4 does that with the publish.
+
+## Step 3: Empty states and the focus
+
+- **Where**: the empty chat is in `ChatView` (`.empty`, shown while `_turns` is empty, in place of `.turns`), and the sidebar's line is a `<p class="no-chats">` inside the `nav`. `wwwroot/raccacodey.svg` is a byte-for-byte copy of `Icon/raccacodey.svg`, so it has to be copied again if the icon changes. It is served as `image/svg+xml`.
+- **The focus** needed no fix: after the first run's Save, after New chat and after opening a chat from the sidebar, a real mouse click over CDP followed by `Input.insertText` put the text in the message box. Closing the settings still focuses the Settings button.
+- **The wording** is the plan's as it is. The folder button reads "Choose folder" when there is none, which fits "the folder button above".
+- **For step 4's checks**: a new data folder, the fake server, Connect, then Save with the mouse shows the empty chat; Enter sends the first message, and after a restart the new chat is empty again while the opened old one isn't. `CloseMainWindow()` closed the app cleanly both times.
