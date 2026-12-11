@@ -28,7 +28,7 @@
         </div>
     }
 
-    @if (Chat.Question is { } question)
+    @if (Chat.Question is WriteQuestion question)
     {
         <WriteQuestionView @key="question" Question="question" />
     }

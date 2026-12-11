@@ -34,6 +34,9 @@ internal sealed class TestChats : IAsyncDisposable
     public StubTool Tool { get; } = new("read_file");
     public AppSettings Settings { get; set; } = new(new ServerSettings("http://localhost/v1"));
 
+    /// <summary>What saving the settings throws, if anything.</summary>
+    public Exception? SettingsFailure { get; set; }
+
     /// <summary>A change only counts after <see cref="Reload"/>.</summary>
     public ShellResolver Shells { get; set; } = new();
 
@@ -53,6 +56,11 @@ internal sealed class TestChats : IAsyncDisposable
             new ToolSet([Tool]),
             Shells,
             () => Settings,
+            change =>
+            {
+                if (SettingsFailure is { } failure) throw failure;
+                Settings = change(Settings);
+            },
             server =>
             {
                 ServersUsed.Enqueue(server);

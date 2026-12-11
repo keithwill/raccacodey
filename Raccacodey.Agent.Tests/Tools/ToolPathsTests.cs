@@ -65,7 +65,7 @@ public class ToolPathsTests
     [Test]
     public void ImpossiblePathIsAnErrorTheModelCanRead()
     {
-        var context = new ToolContext(Work, new NoFileChanger());
+        var context = TestToolContext.Create(Work);
 
         Assert.That(ToolArguments.TryResolvePath(context, "a\0b", out _, out var error), Is.False);
         Assert.That(error, Does.StartWith("Invalid path"));

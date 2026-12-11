@@ -9,7 +9,8 @@ namespace Raccacodey.Agent.Commands;
 /// the start and the end in memory, and saves all of it to a file in the chat's scratch folder, which
 /// the model can read. Not safe for several threads at once.
 /// </summary>
-internal sealed class CommandOutput(string scratchFolder)
+/// <param name="report">Gets everything that is added, as it comes.</param>
+internal sealed class CommandOutput(string scratchFolder, Action<string>? report = null)
 {
     /// <summary>The folder for the files, in the scratch folder.</summary>
     public const string FolderName = "output";
@@ -42,6 +43,7 @@ internal sealed class CommandOutput(string scratchFolder)
     {
         if (_breakPending) Add("\n");
         Add(text);
+        report?.Invoke(_breakPending ? $"\n{text}" : text.ToString());
         _breakPending = endsLine;
     }
 

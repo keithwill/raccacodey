@@ -37,6 +37,26 @@ internal static class ToolArguments
         return true;
     }
 
+    /// <summary>Reads an optional list of strings, which can also be a single string.</summary>
+    public static bool TryGetStrings(JsonElement args, string name, out IReadOnlyList<string> value, out string error)
+    {
+        value = [];
+        if (!TryFind(args, name, out var property, out error)) return false;
+        if (property is null) return true;
+
+        JsonElement[] items = property.Value.ValueKind == JsonValueKind.Array
+            ? [.. property.Value.EnumerateArray()]
+            : [property.Value];
+        if (items.Any(item => item.ValueKind != JsonValueKind.String))
+        {
+            error = $"Argument '{name}' must be a list of strings.";
+            return false;
+        }
+
+        value = [.. items.Select(item => item.GetString()!)];
+        return true;
+    }
+
     /// <summary>Reads an optional boolean, which can also be text.</summary>
     public static bool TryGetBool(JsonElement args, string name, bool defaultValue, out bool value, out string error)
     {

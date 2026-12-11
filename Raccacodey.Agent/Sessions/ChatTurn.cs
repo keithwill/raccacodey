@@ -190,6 +190,15 @@ public sealed class ReasoningItem(string text = "") : StreamedTextItem(text);
 /// <summary>A tool call and, once it has ended, its result.</summary>
 public sealed class ToolCallItem(string callId, string toolName, string argumentsJson) : ChatTurnItem
 {
+    private const int MaxLiveLines = 200;
+    // For output with very long lines.
+    private const int MaxLiveLength = 40_000;
+
+    // A StringBuilder can't be read while it is written to.
+    private readonly Lock _gate = new();
+    // Holds up to twice what is shown, so that it isn't cut for every line.
+    private readonly StringBuilder _liveOutput = new();
+
     public string CallId => callId;
     public string ToolName => toolName;
 
@@ -204,6 +213,32 @@ public sealed class ToolCallItem(string callId, string toolName, string argument
     /// <summary>What the call did to a file. Null if it changed none, or only one in the scratch
     /// folder.</summary>
     public FileChange? Change { get; internal set; }
+
+    /// <summary>The last 200 lines that the tool has reported while it ran. Empty if it reported nothing.
+    /// It isn't saved, because <see cref="Result"/> has what matters once the call has ended.</summary>
+    public string LiveOutput
+    {
+        get
+        {
+            string text;
+            lock (_gate) text = _liveOutput.ToString();
+
+            var start = Math.Max(0, text.Length - MaxLiveLength);
+            // Not between the two halves of an emoji.
+            if (start > 0 && char.IsLowSurrogate(text[start])) start++;
+
+            return string.Join('\n', text[start..].Split('\n').TakeLast(MaxLiveLines));
+        }
+    }
+
+    internal void AppendLiveOutput(string text)
+    {
+        lock (_gate)
+        {
+            _liveOutput.Append(text);
+            if (_liveOutput.Length > 2 * MaxLiveLength) _liveOutput.Remove(0, _liveOutput.Length - MaxLiveLength);
+        }
+    }
 
     internal void Finish(bool isError, string? result)
     {

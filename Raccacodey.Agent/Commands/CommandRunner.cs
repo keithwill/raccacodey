@@ -34,12 +34,15 @@ internal static class CommandRunner
     /// shell and what it started are killed. A process whose parent has already ended isn't
     /// found, and goes on.</summary>
     /// <param name="scratchFolder">Where long output is saved.</param>
+    /// <param name="reportOutput">Gets the output while the command runs, line by line. It is called by one
+    /// thread at a time, and not any more once this has ended.</param>
     public static async Task<CommandResult> RunAsync(
         Shell shell,
         string command,
         string workingDirectory,
         string scratchFolder,
         TimeSpan timeout,
+        Action<string> reportOutput,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -58,7 +61,7 @@ internal static class CommandRunner
         // Not awaited, so that a shell that doesn't read can't hold up the timeout. It ends with the shell.
         _ = SendInputAsync(process.StandardInput.BaseStream, IsSentAsInput(shell, command) ? command : "");
 
-        var capture = new Capture(scratchFolder);
+        var capture = new Capture(scratchFolder, reportOutput);
         var reading = Task.WhenAll(
             capture.ReadAsync(process.StandardOutput.BaseStream),
             capture.ReadAsync(process.StandardError.BaseStream));
@@ -186,11 +189,11 @@ internal static class CommandRunner
 
     /// <summary>Puts both streams into one output as they arrive. After <see cref="Complete"/> the
     /// streams are still read, so that a process left behind isn't held up, but nothing is kept.</summary>
-    private sealed class Capture(string scratchFolder)
+    private sealed class Capture(string scratchFolder, Action<string> reportOutput)
     {
         // Guards everything below it.
         private readonly Lock _gate = new();
-        private readonly CommandOutput _output = new(scratchFolder);
+        private readonly CommandOutput _output = new(scratchFolder, reportOutput);
         private readonly List<TerminalText> _streams = [];
         private string? _result;
 

@@ -107,7 +107,7 @@ public class CommandSplitterShellTests
             foreach (var (text, _) in commands)
             {
                 var result = await CommandRunner.RunAsync(
-                    shell, text, empty.Path, folder.Path, TimeSpan.FromMinutes(1), CancellationToken.None);
+                    shell, text, empty.Path, folder.Path, TimeSpan.FromMinutes(1), _ => { }, CancellationToken.None);
                 if (result.Output != $"[{text}]") differences.Add($"{text}   {result.Output}");
             }
         }

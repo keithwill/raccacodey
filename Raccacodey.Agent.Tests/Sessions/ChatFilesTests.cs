@@ -83,7 +83,7 @@ public class ChatFilesTests
     public async Task FoldersCountAsTheyAreAtThatMoment()
     {
         // Asked about the file before its folder is added, and after it is removed.
-        _chat.Changed += () => _chat.Question?.Refuse();
+        _chat.Changed += () => (_chat.Question as WriteQuestion)?.Refuse();
         using var other = new TemporaryFolder();
         var path = Path.Combine(other.Path, "a.txt");
         Script(

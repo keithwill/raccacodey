@@ -7,12 +7,14 @@ namespace Raccacodey.Agent.Sessions;
 
 /// <summary>What every chat needs from the rest of the app.</summary>
 /// <param name="GetSettings">The current settings, which can change at any time.</param>
+/// <param name="UpdateSettings">Like <see cref="SettingsStore.Update"/>.</param>
 /// <param name="GetContextSize">Returns null when the server doesn't say, and doesn't throw.</param>
 internal sealed record ChatDependencies(
     ChatStore Store,
     ToolSet Tools,
     ShellResolver Shells,
     Func<AppSettings> GetSettings,
+    Action<Func<AppSettings, AppSettings>> UpdateSettings,
     Func<ServerSettings, IChatCompletionClient> CreateClient,
     Func<ServerSettings, Task<int?>> GetContextSize)
 {

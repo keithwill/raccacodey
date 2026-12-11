@@ -36,7 +36,9 @@ public abstract class ToolTests
     private protected Task<ToolResult> RunAsync(
         ITool tool, object arguments, CancellationToken cancellationToken = default) =>
         tool.ExecuteAsync(
-            JsonSerializer.SerializeToElement(arguments), new ToolContext(WorkingFolder, Files), cancellationToken);
+            JsonSerializer.SerializeToElement(arguments), CreateContext(), cancellationToken);
+
+    private protected virtual ToolContext CreateContext() => TestToolContext.Create(WorkingFolder, Files);
 
     private protected static string Slashes(string path) => path.Replace(Path.DirectorySeparatorChar, '/');
 

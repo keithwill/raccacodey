@@ -1,17 +1,14 @@
+using Raccacodey.Agent.Tools;
+
 namespace Raccacodey.Agent.Files;
 
-/// <summary>Asks the user whether a tool can change a file outside the chat's folders. The first answer
-/// counts, and any later one does nothing, also one that comes after the turn was stopped.</summary>
-public sealed class WriteQuestion
+/// <summary>Asks the user whether a tool can change a file outside the chat's folders.</summary>
+public sealed class WriteQuestion : UserQuestion<WriteAnswer>
 {
-    // Otherwise the tool would go on inside the click that answers.
-    private readonly TaskCompletionSource<WriteAnswer> _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
     /// <param name="toolName">The tool that is waiting.</param>
     /// <param name="path">The real path of the file, or a link could hide where it goes.</param>
-    internal WriteQuestion(string toolName, string path)
+    internal WriteQuestion(string toolName, string path) : base(toolName)
     {
-        ToolName = toolName;
         Path = path;
 
         var folders = new List<string>();
@@ -21,8 +18,6 @@ public sealed class WriteQuestion
         // In a worktree or a submodule, .git is a file.
         SuggestedFolder = folders.Find(folder => System.IO.Path.Exists(System.IO.Path.Combine(folder, ".git"))) ?? folders[0];
     }
-
-    public string ToolName { get; }
 
     /// <summary>Where the file really is, with no links in it.</summary>
     public string Path { get; }
@@ -39,17 +34,15 @@ public sealed class WriteQuestion
     public void AddFolder(string folder)
     {
         if (!Folders.Contains(folder)) throw new ArgumentException("The folder isn't one of those offered.", nameof(folder));
-        _answer.TrySetResult(new WriteAnswer(IsAllowed: true, folder));
+        Answer(new WriteAnswer(IsAllowed: true, folder));
     }
 
     /// <summary>Allows only this change.</summary>
-    public void AllowOnce() => _answer.TrySetResult(new WriteAnswer(IsAllowed: true, FolderToAdd: null));
+    public void AllowOnce() => Answer(new WriteAnswer(IsAllowed: true, FolderToAdd: null));
 
-    public void Refuse() => _answer.TrySetResult(new WriteAnswer(IsAllowed: false, FolderToAdd: null));
-
-    internal Task<WriteAnswer> WaitAsync(CancellationToken cancellationToken) => _answer.Task.WaitAsync(cancellationToken);
+    public void Refuse() => Answer(new WriteAnswer(IsAllowed: false, FolderToAdd: null));
 }
 
 /// <summary>What the user said to a <see cref="WriteQuestion"/>.</summary>
 /// <param name="FolderToAdd">Null if the chat doesn't get another folder.</param>
-internal sealed record WriteAnswer(bool IsAllowed, string? FolderToAdd);
+public sealed record WriteAnswer(bool IsAllowed, string? FolderToAdd);

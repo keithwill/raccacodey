@@ -2,6 +2,7 @@ using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tools;
 
 namespace Raccacodey.Agent.Sessions;
@@ -35,7 +36,7 @@ public sealed class LiveChat
     private bool _isClosed;
     private CancellationTokenSource? _stop;
     private Task _run = Task.CompletedTask;
-    private WriteQuestion? _question;
+    private UserQuestion? _question;
     private int _contextTokens;
     private int? _maxContextTokens;
     private ServerSettings? _contextSizeServer;
@@ -114,7 +115,7 @@ public sealed class LiveChat
 
     /// <summary>What a tool is asking the user, which it waits for. Null when there is no
     /// question.</summary>
-    public WriteQuestion? Question
+    public UserQuestion? Question
     {
         get { lock (_gate) return _question; }
     }
@@ -383,10 +384,14 @@ public sealed class LiveChat
                 ?? throw new InvalidOperationException("There is no server to send this to. Add one in the server settings.");
             files = new FileChanger(
                 ScratchFolder, _dependencies.Store.DataFolder, _dependencies.Store.GetBackupsFolder(Id),
-                GetFolders, (path, token) => AskAsync(turn, path, token), change => RecordChange(turn, change),
+                GetFolders, (path, token) => AskAboutFolderAsync(turn, path, token), change => RecordChange(turn, change),
                 _dependencies.FileGate);
-            var loop = new AgentLoop(
-                _session, _dependencies.CreateClient(server), _dependencies.Tools, new ToolContext(workingFolder, files));
+            var commands = new CommandApprover(
+                shell, () => _dependencies.GetSettings().Permissions, SavePrefixes,
+                (question, token) => AskAsync(turn, question, token));
+            var context = new ToolContext(
+                workingFolder, ScratchFolder, files, shell, commands, text => ReportOutput(turn, text));
+            var loop = new AgentLoop(_session, _dependencies.CreateClient(server), _dependencies.Tools, context);
             _ = FindContextSizeAsync(server);
 
             await foreach (var ev in loop.ContinueTurnAsync(cancellationToken).ConfigureAwait(false))
@@ -472,19 +477,26 @@ public sealed class LiveChat
 
     /// <summary>Asks the user whether a tool can change a file, and adds the folder if that is the answer.
     /// Only called by the tool, while the run waits for it.</summary>
-    private async Task<WriteAnswer> AskAsync(ChatTurn turn, string path, CancellationToken cancellationToken)
+    private async Task<WriteAnswer> AskAboutFolderAsync(ChatTurn turn, string path, CancellationToken cancellationToken)
     {
-        // Nothing is added to the turn while a tool runs.
-        var question = new WriteQuestion(((ToolCallItem)turn.LastItem!).ToolName, path);
+        var question = new WriteQuestion(GetRunningCall(turn).ToolName, path);
+        var answer = await AskAsync(turn, question, cancellationToken).ConfigureAwait(false);
+        // Without a note, because the result of the tool says it.
+        if (answer.FolderToAdd is { } folder) AddFolder(folder, withNote: false);
+        return answer;
+    }
+
+    /// <summary>Shows a question and waits for the answer. Only called by a tool, while the run waits for
+    /// it.</summary>
+    private async Task<TAnswer> AskAsync<TAnswer>(
+        ChatTurn turn, UserQuestion<TAnswer> question, CancellationToken cancellationToken)
+    {
         turn.Activity = TurnActivity.WaitingForUser;
         lock (_gate) _question = question;
         RaiseListItemChanged();
         try
         {
-            var answer = await question.WaitAsync(cancellationToken).ConfigureAwait(false);
-            // Without a note, because the result of the tool says it.
-            if (answer.FolderToAdd is { } folder) AddFolder(folder, withNote: false);
-            return answer;
+            return await question.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -494,12 +506,33 @@ public sealed class LiveChat
         }
     }
 
+    /// <summary>Adds prefixes to the allowed commands of every chat.</summary>
+    private void SavePrefixes(IReadOnlyList<string> prefixes) => _dependencies.UpdateSettings(settings =>
+    {
+        var permissions = settings.Permissions ?? new PermissionSettings();
+        var allowed = permissions.AllowedCommands ?? [];
+        return settings with
+        {
+            Permissions = permissions with { AllowedCommands = [.. allowed, .. prefixes.Except(allowed)] },
+        };
+    });
+
+    /// <summary>Puts output on the card of the tool that is running. Only called by the tool, while the run
+    /// waits for it.</summary>
+    private void ReportOutput(ChatTurn turn, string text)
+    {
+        GetRunningCall(turn).AppendLiveOutput(text);
+        Changed?.Invoke();
+    }
+
+    // Nothing is added to the turn while a tool runs.
+    private static ToolCallItem GetRunningCall(ChatTurn turn) => (ToolCallItem)turn.LastItem!;
+
     /// <summary>Puts a change on the card of the tool that is running, or takes it off for null, and saves
     /// the chat. Only called by the tool, while the run waits for it.</summary>
     private void RecordChange(ChatTurn turn, FileChange? change)
     {
-        // Nothing is added to the turn while a tool runs.
-        var call = (ToolCallItem)turn.LastItem!;
+        var call = GetRunningCall(turn);
         if (change is { IsFinished: false } && call.Change is not null)
             throw new InvalidOperationException("A tool call can't change files twice.");
 

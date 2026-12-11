@@ -243,7 +243,7 @@ public class ChatQuestionTests
     private async Task<WriteQuestion> QuestionAsync(WriteQuestion? after = null)
     {
         WriteQuestion? question = null;
-        await UntilAsync(() => (question = _chat.Question) is not null && question != after);
+        await UntilAsync(() => (question = _chat.Question as WriteQuestion) is not null && question != after);
         return question!;
     }
 

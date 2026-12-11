@@ -257,7 +257,7 @@ public class CommandRunnerTests(ShellKind kind)
     {
         using var stop = new CancellationTokenSource();
         var run = CommandRunner.RunAsync(
-            _shell, $"echo a > started.txt; {LongWait}", _folder.Path, _folder.Path, TimeSpan.FromMinutes(1), stop.Token);
+            _shell, $"echo a > started.txt; {LongWait}", _folder.Path, _folder.Path, TimeSpan.FromMinutes(1), _ => { }, stop.Token);
         var marker = Path.Combine(_folder.Path, "started.txt");
         Assert.That(() => File.Exists(marker), Is.True.After(20_000, 50));
 
@@ -273,7 +273,8 @@ public class CommandRunnerTests(ShellKind kind)
     {
         Assert.That(
             async () => await CommandRunner.RunAsync(
-                _shell, "echo a > started.txt", _folder.Path, _folder.Path, TimeSpan.FromMinutes(1), new CancellationToken(true)),
+                _shell, "echo a > started.txt", _folder.Path, _folder.Path, TimeSpan.FromMinutes(1), _ => { },
+                new CancellationToken(true)),
             Throws.InstanceOf<OperationCanceledException>());
         Assert.That(Directory.EnumerateFileSystemEntries(_folder.Path), Is.Empty);
     }
@@ -288,7 +289,7 @@ public class CommandRunnerTests(ShellKind kind)
             : "Start-Process sleep 8; [Console]::Write('done')";
 
         var result = await CommandRunner.RunAsync(
-            _shell, command, Path.GetTempPath(), _folder.Path, TimeSpan.FromMinutes(1), CancellationToken.None);
+            _shell, command, Path.GetTempPath(), _folder.Path, TimeSpan.FromMinutes(1), _ => { }, CancellationToken.None);
 
         Assert.That(result.ExitCode, Is.Zero);
         Assert.That(result.IsStillWriting, Is.True);
@@ -302,7 +303,7 @@ public class CommandRunnerTests(ShellKind kind)
 
         Assert.That(
             async () => await CommandRunner.RunAsync(
-                gone, "echo a", _folder.Path, _folder.Path, TimeSpan.FromMinutes(1), CancellationToken.None),
+                gone, "echo a", _folder.Path, _folder.Path, TimeSpan.FromMinutes(1), _ => { }, CancellationToken.None),
             Throws.InstanceOf<Win32Exception>());
     }
 
@@ -314,5 +315,6 @@ public class CommandRunnerTests(ShellKind kind)
     private string LongWait => OperatingSystem.IsWindows() && IsPowerShell ? "ping -n 60 127.0.0.1 > $null" : "sleep 60";
 
     private Task<CommandResult> RunAsync(string command, TimeSpan? timeout = null) => CommandRunner.RunAsync(
-        _shell, command, _folder.Path, _folder.Path, timeout ?? TimeSpan.FromMinutes(1), CancellationToken.None);
+        _shell, command, _folder.Path, _folder.Path, timeout ?? TimeSpan.FromMinutes(1), _ => { },
+        CancellationToken.None);
 }

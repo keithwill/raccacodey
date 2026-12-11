@@ -1,0 +1,49 @@
+namespace Raccacodey.Agent.Tools;
+
+/// <summary>Something a tool asks the user, and waits for. The first answer counts, and any later one does
+/// nothing, also one that comes after the turn was stopped.</summary>
+public abstract class UserQuestion
+{
+    private protected UserQuestion(string toolName) => ToolName = toolName;
+
+    /// <summary>The tool that is waiting.</summary>
+    public string ToolName { get; }
+}
+
+/// <summary>A <see cref="UserQuestion"/> with its kind of answer.</summary>
+public abstract class UserQuestion<TAnswer> : UserQuestion
+{
+    // Otherwise the tool would go on inside the click that answers.
+    private readonly TaskCompletionSource<TAnswer> _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private readonly Lock _gate = new();
+    private bool _isClosed;
+
+    private protected UserQuestion(string toolName) : base(toolName)
+    {
+    }
+
+    /// <param name="before">Only run if the answer counts. If it throws, the question stays open.</param>
+    private protected void Answer(TAnswer answer, Action? before = null)
+    {
+        lock (_gate)
+        {
+            if (_isClosed) return;
+            before?.Invoke();
+            _isClosed = true;
+        }
+        _answer.SetResult(answer);
+    }
+
+    internal async Task<TAnswer> WaitAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _answer.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate) _isClosed = true;
+        }
+    }
+}

@@ -7,7 +7,7 @@ namespace Raccacodey.Agent.Tests.Chat;
 
 public class AgentLoopTests
 {
-    private static readonly ToolContext Context = new(Path.GetTempPath(), new NoFileChanger());
+    private static readonly ToolContext Context = TestToolContext.Create(Path.GetTempPath());
 
     private ChatSession _session = null!;
     private FakeChatCompletionClient _llm = null!;

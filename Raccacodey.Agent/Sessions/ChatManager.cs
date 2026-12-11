@@ -29,6 +29,7 @@ public sealed class ChatManager
             tools,
             shells,
             () => settings.Current,
+            settings.Update,
             clients.CreateCompletionClient,
             server => probe.GetContextSizeAsync(server)))
     {
