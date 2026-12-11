@@ -89,6 +89,9 @@ internal static class Program
                 // Off in Release so F5 can't reload the app. AppRoot does the same for the right-click menu.
                 .SetBrowserAcceleratorKeysEnabled(IsDebug);
 
+            if (WindowIconPath() is { } iconPath)
+                window.SetIconFile(iconPath);
+
             // The monitor isn't known before the window exists. Only Windows has been tried.
             if (OperatingSystem.IsWindows())
                 window.Created += (_, _) => FitToScreen(window);
@@ -99,6 +102,20 @@ internal static class Program
         app.MainBlazorWindow.UrlLoading += OnUrlLoading;
 
         return app.Run();
+    }
+
+    // The exe has the icon built in, but the window needs it as a file. macOS takes the Dock's icon from an app
+    // bundle, so none is set there. PhotinoX throws if the file is missing, which only a broken copy can cause, and
+    // then the window opens without an icon.
+    private static string? WindowIconPath()
+    {
+        var fileName = OperatingSystem.IsWindows() ? "raccacodey.ico"
+            : OperatingSystem.IsLinux() ? "raccacodey.png"
+            : null;
+        if (fileName is null) return null;
+
+        var path = Path.Combine(AppContext.BaseDirectory, fileName);
+        return File.Exists(path) ? path : null;
     }
 
     // PhotinoX centers the window even when it is taller than the screen, which puts the title bar out

@@ -6,7 +6,18 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- Made from Icon\raccacodey.svg by tools/make-icon.py. -->
+    <ApplicationIcon>Icon\raccacodey.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Next to the exe, for the window's icon: the .ico on Windows and the .png on Linux. -->
+    <None Update="Icon\raccacodey.ico;Icon\raccacodey.png">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+  </ItemGroup>
 
   <ItemGroup>
     <!-- Not used directly. PhotinoX.Blazor alone brings in a Microsoft.Extensions.Validation
