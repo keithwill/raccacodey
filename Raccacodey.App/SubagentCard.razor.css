@@ -1,0 +1,19 @@
+.header-line {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.label {
+    color: var(--mud-palette-text-secondary);
+}
+
+pre {
+    max-height: 300px;
+    margin: 0.1rem 0 0.5rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.8rem;
+}

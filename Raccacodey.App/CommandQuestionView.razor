@@ -2,7 +2,7 @@
    its own prefixes. Like WriteQuestionView it mustn't take the focus. *@
 <div class="question" role="group" aria-label="Question about a command">
     <div class="content">
-        <div>The model wants to @(Question.ToolName == "start_process" ? "start a background process" : "run a command"):</div>
+        <div>The @(Question.IsFromSubagent ? "subagent" : "model") wants to @(Question.ToolName == "start_process" ? "start a background process" : "run a command"):</div>
         <CommandTextView Command="@Question.Command" Marked="Question.Uncovered" />
         @if (Path.GetRelativePath(ChatFolder, Question.WorkingDirectory) != ".")
         {

@@ -1,6 +1,6 @@
 @* What the questions about a file have in common: the file, and what would change in it. *@
 <div class="content">
-    <div>The model wants to @Verb a file@(Where):</div>
+    <div>The @(Question.IsFromSubagent ? "subagent" : "model") wants to @Verb a file@(Where):</div>
     <div class="path">@CommandText.Show(Path)</div>
     @ChildContent
     @if (Change is { } change)
@@ -22,7 +22,7 @@
 </div>
 
 @code {
-    [Parameter, EditorRequired] public string ToolName { get; set; } = "";
+    [Parameter, EditorRequired] public UserQuestion Question { get; set; } = null!;
 
     [Parameter, EditorRequired] public string Path { get; set; } = "";
 
@@ -34,7 +34,7 @@
     /// <summary>Shown between the file and the change.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
-    private string Verb => ToolName switch
+    private string Verb => Question.ToolName switch
     {
         "write_file" => "write",
         "edit_file" => "edit",

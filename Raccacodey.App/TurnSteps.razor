@@ -1,0 +1,68 @@
+@* What has happened in a turn so far, and what it is waiting for. Used for the turns of a chat and for those of
+   its subagents. *@
+@foreach (var item in _items)
+{
+    @switch (item)
+    {
+        case AssistantTextItem text:
+            <AssistantTextView @key="item" Item="text" />
+            break;
+        case ReasoningItem reasoning:
+            <ReasoningCard @key="item" Item="reasoning" />
+            break;
+        case UserMessageItem message:
+            <UserMessageView @key="item" Text="@message.Text" />
+            break;
+        case ToolCallItem { Subagent: not null } call:
+            <SubagentCard @key="item" Chat="Chat" Item="call" />
+            break;
+        case ToolCallItem call:
+            <ToolCallCard @key="item" Chat="Chat" Item="call" />
+            break;
+    }
+}
+
+@if (GetActivity() is var (icon, label))
+{
+    <div class="activity" role="status">
+        <MudIcon Size="Size.Small" Icon="@icon" />
+        <span>@label</span>
+        @if (!Turn.IsPaused)
+        {
+            <span class="dots"><span>.</span><span>.</span><span>.</span></span>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<ChatTurnItem> _items = [];
+
+    [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
+
+    /// <summary>The turn of the chat or of a subagent.</summary>
+    [Parameter, EditorRequired] public ChatTurn Turn { get; set; } = null!;
+
+    // The parent decides when to render, because a turn that has ended doesn't change.
+    protected override void OnParametersSet() => _items = Turn.Items;
+
+    private (string Icon, string Label)? GetActivity()
+    {
+        if (Turn.Status != TurnStatus.Running) return null;
+        // A tool that goes on during the pause shows that on its own card.
+        if (Turn.IsPaused) return (Icons.Material.Filled.Pause, "Paused");
+
+        // The chat waits for its subagent, unless that is paused. What the subagent is doing is on its card.
+        var subagent = _items.OfType<ToolCallItem>().Select(call => call.Subagent)
+            .LastOrDefault(subagent => subagent is { Status: TurnStatus.Running, IsPaused: false });
+        if (subagent is not null && subagent.Activity != TurnActivity.WaitingForUser)
+            return (Icons.Material.Filled.Build, "The subagent is working");
+
+        return (subagent ?? Turn).Activity switch
+        {
+            TurnActivity.Idle => null,
+            TurnActivity.RunningTools => (Icons.Material.Filled.Build, "Using tools"),
+            TurnActivity.WaitingForUser => (Icons.Material.Filled.QuestionMark, "Waiting for you"),
+            _ => (Icons.Material.Filled.Lightbulb, "Thinking"),
+        };
+    }
+}

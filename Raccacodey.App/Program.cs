@@ -53,6 +53,8 @@ internal static class Program
             builder.Services.AddSingleton<ITool, StartProcessTool>();
             builder.Services.AddSingleton<ITool, GetProcessOutputTool>();
             builder.Services.AddSingleton<ITool, StopProcessTool>();
+            builder.Services.AddSingleton<ITool, RunSubagentTool>();
+            builder.Services.AddSingleton<ITool, StopSubagentTool>();
             builder.Services.AddSingleton<ToolSet>();
             builder.Services.AddSingleton<ShellResolver>();
             builder.Services.AddSingleton<ProcessManager>();

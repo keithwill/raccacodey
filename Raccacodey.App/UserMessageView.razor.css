@@ -1,0 +1,14 @@
+.user-message {
+    width: fit-content;
+    max-width: 80%;
+    margin: 0 0 0.75rem auto;
+    padding: 0.5rem 0.75rem;
+    border-radius: 12px 12px 2px 12px;
+    background: var(--mud-palette-surface);
+    border: 1px solid var(--mud-palette-divider);
+}
+
+.user-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

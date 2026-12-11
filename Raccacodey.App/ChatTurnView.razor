@@ -1,41 +1,9 @@
 <div class="turn">
-    <div class="user-message copyable">
-        <div class="user-text">@Turn.UserMessage</div>
-        <CopyButton Text="@Turn.UserMessage" />
-    </div>
-
-    @foreach (var item in Turn.Items)
-    {
-        @switch (item)
-        {
-            case AssistantTextItem text:
-                <AssistantTextView @key="item" Item="text" />
-                break;
-            case ReasoningItem reasoning:
-                <ReasoningCard @key="item" Item="reasoning" />
-                break;
-            case ToolCallItem call:
-                <ToolCallCard @key="item" Chat="Chat" Item="call" />
-                break;
-        }
-    }
+    <UserMessageView Text="@Turn.UserMessage" />
+    <TurnSteps Chat="Chat" Turn="Turn" />
 
     @switch (Turn.Status)
     {
-        case TurnStatus.Running when Turn.Activity != TurnActivity.Idle:
-            var activity = Turn.Activity switch
-            {
-                TurnActivity.RunningTools => (Icon: Icons.Material.Filled.Build, Text: "Using tools"),
-                TurnActivity.WaitingForUser => (Icon: Icons.Material.Filled.QuestionMark, Text: "Waiting for you"),
-                _ => (Icon: Icons.Material.Filled.Lightbulb, Text: "Thinking"),
-            };
-            <div class="activity" role="status">
-                <MudIcon Size="Size.Small" Icon="@activity.Icon" />
-                <span>@activity.Text</span>
-                <span class="dots"><span>.</span><span>.</span><span>.</span></span>
-            </div>
-            break;
-
         case TurnStatus.Stopped:
             <div class="stopped">Stopped.</div>
             break;

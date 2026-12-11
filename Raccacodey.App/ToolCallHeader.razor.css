@@ -1,0 +1,31 @@
+/* Beside other things, it takes what they leave. */
+.card-header {
+    flex: 1;
+    min-width: 0;
+}
+
+.summary {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--mud-palette-text-secondary);
+}
+
+.note {
+    flex: none;
+    color: var(--mud-palette-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.failed {
+    flex: none;
+    color: var(--mud-palette-error);
+}
+
+.card-header ::deep .pending {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 2px;
+}

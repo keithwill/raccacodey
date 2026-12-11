@@ -39,6 +39,9 @@
         case CommandQuestion question:
             <CommandQuestionView @key="question" Question="question" ChatFolder="@(Chat.Folder ?? Chat.ScratchFolder)" />
             break;
+        case SubagentQuestion question:
+            <SubagentQuestionView @key="question" Question="question" />
+            break;
     }
 
     <ChatComposer Chat="Chat" />
@@ -54,7 +57,7 @@
     private IReadOnlyList<ChatTurn> _turns = [];
     private ChatTurn? _turnToContinue;
     private bool _isRunning;
-    private int _shownTurns = -1;
+    private (int Turns, int Interruptions) _shownMessages = (-1, 0);
     private int _isRenderPlanned;
 
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
@@ -101,9 +104,10 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         // A message that was just sent is shown even if the user had scrolled up.
-        var hasNewTurn = _turns.Count != _shownTurns;
-        _shownTurns = _turns.Count;
-        await JS.InvokeVoidAsync("raccacodeyChat.follow", _log, hasNewTurn);
+        var interruptions = _turns.Count > 0 ? _turns[^1].Items.OfType<UserMessageItem>().Count() : 0;
+        var hasNewMessage = (_turns.Count, interruptions) != _shownMessages;
+        _shownMessages = (_turns.Count, interruptions);
+        await JS.InvokeVoidAsync("raccacodeyChat.follow", _log, hasNewMessage);
     }
 
     // Not awaited, because the task ends with the turn.

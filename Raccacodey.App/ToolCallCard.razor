@@ -3,31 +3,7 @@
 @inject IJSRuntime JS
 
 <div class="card">
-    <button type="button" class="card-header" aria-expanded="@(_isOpen ? "true" : "false")" @onclick="ToggleAsync">
-        @switch (Item.State)
-        {
-            case ToolCallState.Pending:
-                <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Info" Class="pending" />
-                break;
-            case ToolCallState.Succeeded:
-                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
-                break;
-            case ToolCallState.Failed:
-                <MudIcon Icon="@Icons.Material.Filled.Error" Color="Color.Error" Size="Size.Small" />
-                break;
-        }
-        <span class="card-title">@_title</span>
-        @if (_summary.Length > 0)
-        {
-            <code class="summary">@_summary</code>
-        }
-        <span class="card-spacer"></span>
-        @if (Item.State == ToolCallState.Failed)
-        {
-            <span class="failed">Failed</span>
-        }
-        <MudIcon Icon="@(_isOpen ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" Size="Size.Small" Class="card-chevron" />
-    </button>
+    <ToolCallHeader State="Item.State" Title="@_title" Summary="@_summary" IsOpen="_isOpen" OnToggle="ToggleAsync" />
     @if (_isOpen)
     {
         <div class="card-body">
@@ -130,6 +106,10 @@
             "start_process" => "Start",
             "get_process_output" => "Process output",
             "stop_process" => "Stop process",
+            // One that started a subagent has a SubagentCard instead.
+            "run_subagent" => "Subagent",
+            "stop_subagent" => "Stop subagent",
+            "subagent_result" => "Pass on the result",
             var other => other,
         };
 

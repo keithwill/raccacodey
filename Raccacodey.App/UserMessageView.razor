@@ -1,0 +1,8 @@
+<div class="user-message copyable">
+    <div class="user-text">@Text</div>
+    <CopyButton Text="@Text" />
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+}

@@ -1,0 +1,9 @@
+.error {
+    margin-top: 0.25rem;
+    color: var(--mud-palette-error);
+}
+
+/* There is never much in it, so it needs no room to scroll. */
+.question > .content {
+    min-height: 0;
+}

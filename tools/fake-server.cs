@@ -9,6 +9,10 @@
 //
 // The first of these words found in the last user message decides the reply:
 //
+//   delegate   a call of run_subagent, with everything after the word as the prompt, so that "delegate command"
+//              makes the subagent run a command. Then an answer that quotes its result
+//   cancel     a call of stop_subagent, then an answer that quotes the result. Also looked for in the result
+//              of run_subagent that has an interrupting message, where no other word counts
 //   markdown   long Markdown, about 18,000 characters in 6 seconds
 //   reason     reasoning for 3 seconds, then an answer
 //   loop       105 calls of list_directory without delays, one per reply, then an answer. Reaches the
@@ -41,7 +45,10 @@
 //              fits the shell that the app says it uses, and ends with an answer that quotes the result
 //   (none)     a short plain reply that quotes the message
 //
-// Words in the notes that the app puts before a message don't count.
+// A subagent gets the same replies, apart from "delegate". In place of the answer after a tool, it calls
+// subagent_result with that text, and after the reminder too.
+//
+// Words in the notes that the app puts before a message don't count, nor do those in the result of a subagent.
 
 using System.Text;
 using System.Text.Json;
@@ -92,21 +99,48 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
     context.Response.ContentType = "text/event-stream";
     var reply = new Reply(context, request.ToJsonString().Length / 4);
 
-    // A note about an added folder says "write", and a folder can have any name.
-    var typedText = string.Join('\n', userText.Split('\n').SkipWhile(line => line.StartsWith("[Note: ", StringComparison.Ordinal)));
+    var isSubagent = request["tools"]?.AsArray().Any(tool => (string?)tool!["function"]!["name"] == "subagent_result") ?? false;
+    var isReminder = isSubagent && userText.StartsWith("You ended without calling subagent_result", StringComparison.Ordinal);
+    // What the main model gets after a pause, once the subagent has ended.
+    var isSubagentEnd = userText.StartsWith("[Note: The subagent has finished. Its result follows.]\n", StringComparison.Ordinal);
+
+    // A note about an added folder says "write", and a folder can have any name. A note can have several lines, if it
+    // is the result of a subagent, but there is always an empty line after the last one.
+    var typedText = isSubagentEnd || isReminder ? ""
+        : userText.StartsWith("[Note: ", StringComparison.Ordinal) ? userText[(userText.LastIndexOf("]\n\n", StringComparison.Ordinal) + 3)..]
+        : userText;
+    var delegateAt = isSubagent ? -1 : typedText.IndexOf("delegate", StringComparison.OrdinalIgnoreCase);
 
     // How many calls have been answered since the last user message.
     var toolResults = messages.Reverse().TakeWhile(m => (string?)m!["role"] != "user").Count(m => (string?)m!["role"] == "tool");
 
+    // The message of the user that interrupts a subagent comes in the result of run_subagent.
+    var isTool = (string?)last["role"] == "tool";
+    var interrupts = isTool && TextOf(last).StartsWith("The subagent is paused, because the user sent this message:", StringComparison.Ordinal);
+
     string name;
     Func<Task> send;
-    if (Has("loop") && toolResults < 105)
+    if (interrupts && TextOf(last).Contains("cancel", StringComparison.OrdinalIgnoreCase))
+        (name, send) = ("cancel", () => CallToolAsync(reply, tool: "stop_subagent", arguments: ["{}"]));
+    else if (delegateAt >= 0 && !isTool)
+        (name, send) = ("delegate", () => CallToolAsync(
+            reply, tool: "run_subagent", arguments: InPieces(new { prompt = typedText[(delegateAt + "delegate".Length)..].Trim() })));
+    else if (isSubagentEnd)
+        (name, send) = ("answer after a subagent", () => AnswerAsync(reply, "The subagent has ended. This message", userText));
+    else if (Has("loop") && toolResults < 105)
         (name, send) = ($"loop {toolResults + 1}", () => CallToolAsync(reply, text: null, delay: 0));
     else if (Has("twice") && toolResults < 2)
         (name, send) = ($"twice {toolResults + 1}", () => CallToolAsync(
             reply, tool: "write_file", arguments: WriteArguments(OutsidePath($"twice-{toolResults + 1}.txt"))));
-    else if ((string?)last["role"] == "tool")
-        (name, send) = ("answer after a tool", () => AnswerAfterToolAsync(reply, TextOf(last)));
+    else if (isSubagent && (isTool || isReminder))
+        (name, send) = ("subagent_result", () => CallToolAsync(
+            reply, tool: "subagent_result", arguments: InPieces(new { result = isTool
+                ? $"The tool gave me this:\n{FirstLines(TextOf(last), 5)}"
+                : $"I wrote this before:\n{FirstLines(TextOf(messages.Last(m => (string?)m!["role"] == "assistant")), 5)}" })));
+    else if (isTool)
+        (name, send) = ("answer after a tool", () => AnswerAsync(reply, "The tool has answered. Its result", TextOf(last)));
+    else if (Has("cancel"))
+        (name, send) = ("cancel", () => CallToolAsync(reply, tool: "stop_subagent", arguments: ["{}"]));
     else if (Has("markdown"))
         (name, send) = ("markdown", () => MarkdownAsync(reply));
     else if (Has("reason"))
@@ -179,7 +213,8 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
         Log($"Reply: {name}. The client stopped it.");
     }
 
-    bool Has(string word) => typedText.Contains(word, StringComparison.OrdinalIgnoreCase);
+    // The words after "delegate" are for the subagent.
+    bool Has(string word) => delegateAt < 0 && typedText.Contains(word, StringComparison.OrdinalIgnoreCase);
 
     Task RunCommandAsync(string command, params string[] prefixes) =>
         CallToolAsync(reply, tool: "run_command", arguments: InPieces(new { command, prefixes }));
@@ -323,12 +358,14 @@ static string[] EditArguments(string path) =>
 static string[] InPieces(object arguments) =>
     [.. JsonSerializer.Serialize(arguments).Chunk(40).Select(piece => new string(piece))];
 
-static async Task AnswerAfterToolAsync(Reply reply, string result)
+static async Task AnswerAsync(Reply reply, string introduction, string text)
 {
-    var start = string.Join('\n', result.ReplaceLineEndings("\n").Split('\n').Take(10));
-    await reply.TextAsync($"The tool has answered. Its result starts with:\n\n```\n{start}\n```", 30);
+    await reply.TextAsync($"{introduction} starts with:\n\n```\n{FirstLines(text, 10)}\n```", 30);
     await reply.EndAsync();
 }
+
+static string FirstLines(string text, int count) =>
+    string.Join('\n', text.ReplaceLineEndings("\n").Split('\n').Take(count));
 
 static async Task FailAsync(Reply reply)
 {

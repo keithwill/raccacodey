@@ -1,0 +1,46 @@
+@* The header of a tool call's card, which opens and closes it. *@
+<button type="button" class="card-header" aria-expanded="@(IsOpen ? "true" : "false")" @onclick="OnToggle">
+    @switch (State)
+    {
+        case ToolCallState.Pending:
+            <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Info" Class="pending" />
+            break;
+        case ToolCallState.Succeeded:
+            <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
+            break;
+        case ToolCallState.Failed:
+            <MudIcon Icon="@Icons.Material.Filled.Error" Color="Color.Error" Size="Size.Small" />
+            break;
+    }
+    <span class="card-title">@Title</span>
+    @if (Summary.Length > 0)
+    {
+        <code class="summary">@Summary</code>
+    }
+    <span class="card-spacer"></span>
+    @if (Note is not null)
+    {
+        <span class="note">@Note</span>
+    }
+    @if (State == ToolCallState.Failed)
+    {
+        <span class="failed">Failed</span>
+    }
+    <MudIcon Icon="@(IsOpen ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" Size="Size.Small" Class="card-chevron" />
+</button>
+
+@code {
+    [Parameter, EditorRequired] public ToolCallState State { get; set; }
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>One line of what the call is about. Cut if there is no room.</summary>
+    [Parameter] public string Summary { get; set; } = "";
+
+    /// <summary>Something short that is always shown in full.</summary>
+    [Parameter] public string? Note { get; set; }
+
+    [Parameter, EditorRequired] public bool IsOpen { get; set; }
+
+    [Parameter, EditorRequired] public EventCallback OnToggle { get; set; }
+}

@@ -1,0 +1,25 @@
+@* Asks whether a subagent should go on, after the limit of round trips or an error of the server. Give it the
+   question as its @key. Like WriteQuestionView it mustn't take the focus. *@
+<div class="question" role="group" aria-label="Question about the subagent">
+    <div class="content">
+        @if (Question.Error is { } error)
+        {
+            <div>The subagent can't go on, because of this error:</div>
+            <div class="error">@error</div>
+        }
+        else
+        {
+            <div>The subagent has been using tools for a long time without finishing. Should it go on?</div>
+        }
+    </div>
+    <div class="answers">
+        <MudButton Size="Size.Small" OnClick="Question.Stop">Stop it</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="Question.GoOn">
+            @(Question.Error is null ? "Go on" : "Try again")
+        </MudButton>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SubagentQuestion Question { get; set; } = null!;
+}

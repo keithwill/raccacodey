@@ -5,21 +5,21 @@
     @* The page holds the text, not this component. Otherwise a render while a reply arrives could put
        back older text over what is being typed. *@
     <textarea @ref="_textarea" @oninput="e => _isBlank = string.IsNullOrWhiteSpace((string?)e.Value)"
-              rows="1" placeholder="Message" aria-label="Message"></textarea>
+              rows="1" placeholder="@(_canInterrupt ? "Message. This pauses the subagent" : "Message")" aria-label="Message"></textarea>
     <div class="toolbar">
         <span class="context" title="@ContextTooltip">@ContextText</span>
-        @if (Chat.IsRunning)
-        {
-            <MudTooltip Text="Stop">
-                <MudIconButton Icon="@Icons.Material.Filled.Stop" Variant="Variant.Filled" Color="Color.Error" Size="Size.Small"
-                               OnClick="StopAsync" aria-label="Stop" />
-            </MudTooltip>
-        }
-        else
+        @if (_canInterrupt || !_isRunning)
         {
             <MudTooltip Text="Send">
                 <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                                OnClick="ClickSendAsync" Disabled="_isBlank" aria-label="Send" />
+            </MudTooltip>
+        }
+        @if (_isRunning)
+        {
+            <MudTooltip Text="Stop">
+                <MudIconButton Icon="@Icons.Material.Filled.Stop" Variant="Variant.Filled" Color="Color.Error" Size="Size.Small"
+                               OnClick="StopAsync" aria-label="Stop" />
             </MudTooltip>
         }
     </div>
@@ -29,6 +29,8 @@
     private DotNetObjectReference<ChatComposer>? _self;
     private ElementReference _textarea;
     private bool _isBlank = true;
+    private bool _isRunning;
+    private bool _canInterrupt;
 
     /// <summary>The parent renders this component again when the chat changes.</summary>
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
@@ -47,6 +49,12 @@
         _ => "How much of the model's context this chat takes up. The server doesn't say how large that is.",
     };
 
+    protected override void OnParametersSet()
+    {
+        _isRunning = Chat.IsRunning;
+        _canInterrupt = Chat.CanInterrupt;
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
@@ -59,7 +67,9 @@
     [JSInvokable]
     public bool Send(string text)
     {
-        if (Chat.IsRunning || string.IsNullOrWhiteSpace(text)) return false;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        // Only a subagent can be interrupted, and it may have ended just now.
+        if (Chat.IsRunning) return Chat.Interrupt(text);
         // Not awaited, because the task ends with the turn.
         _ = Chat.SendAsync(text);
         return true;
