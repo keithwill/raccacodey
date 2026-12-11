@@ -8,6 +8,9 @@ public abstract class UserQuestion
 
     /// <summary>The tool that is waiting.</summary>
     public string ToolName { get; }
+
+    /// <summary>Whether a subagent is waiting, and not the main model.</summary>
+    public bool IsFromSubagent { get; internal set; }
 }
 
 /// <summary>A <see cref="UserQuestion"/> with its kind of answer.</summary>

@@ -99,11 +99,18 @@ public sealed class ChatTurn
     /// gets it too.</summary>
     internal void Stop() => End(TurnStatus.Stopped, ChatSession.StoppedToolResult);
 
-    /// <summary>The turn can't go on. The text of an unfinished reply is removed, because the model
-    /// doesn't have it and writes it again when the turn continues.</summary>
-    internal void Fail(string error)
+    /// <summary>A reply has failed partway. Its text is removed, because the model doesn't have it and
+    /// writes it again when the turn goes on.</summary>
+    internal void DropUnfinishedText()
     {
         lock (_gate) _items.RemoveAll(item => item is AssistantTextItem { IsComplete: false });
+        CompleteText();
+    }
+
+    /// <summary>The turn can't go on, unless the user continues it.</summary>
+    internal void Fail(string error)
+    {
+        DropUnfinishedText();
         Error = error;
         End(TurnStatus.Failed, error);
     }

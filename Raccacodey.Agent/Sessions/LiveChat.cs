@@ -4,6 +4,7 @@ using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Processes;
 using Raccacodey.Agent.Storage;
+using Raccacodey.Agent.Subagents;
 using Raccacodey.Agent.Tools;
 
 namespace Raccacodey.Agent.Sessions;
@@ -40,6 +41,8 @@ public sealed class LiveChat
     private CancellationTokenSource? _stop;
     private Task _run = Task.CompletedTask;
     private UserQuestion? _question;
+    // The one that the run waits for.
+    private SubagentRun? _subagent;
     private int _contextTokens;
     private int? _maxContextTokens;
     private ServerSettings? _contextSizeServer;
@@ -75,6 +78,7 @@ public sealed class LiveChat
         _shell = session.Shell;
         _processes.AddRange(session.Processes ?? []);
         _turns.AddRange(chat.Turns.Select(turn => turn.ToTurn()));
+        if (chat.Turns.Count > 0) AddNotesAboutInterruptedSubagent(chat.Turns[^1]);
         _session = ChatSession.Restore(chat.Messages);
         _contextTokens = _session.EstimatedInputTokens;
     }
@@ -213,8 +217,20 @@ public sealed class LiveChat
         return run;
     }
 
-    /// <summary>Asks the running turn to stop, and returns at once.</summary>
+    /// <summary>Asks the running turn to stop, with its subagent, and returns at once.</summary>
     public void Stop() => StopAsync();
+
+    /// <summary>Asks a subagent to stop, and returns at once. The main model is told, and goes on. Does
+    /// nothing if the subagent has ended.</summary>
+    /// <param name="subagent">From <see cref="ToolCallItem.Subagent"/>.</param>
+    public void StopSubagent(ChatTurn subagent)
+    {
+        ArgumentNullException.ThrowIfNull(subagent);
+        lock (_gate)
+        {
+            if (_subagent?.Turn == subagent) _subagent.Stop();
+        }
+    }
 
     /// <summary>Adds a folder the chat can write in. The first one added before the first message is
     /// the working folder. Does nothing if the chat already has the folder.</summary>
@@ -370,7 +386,7 @@ public sealed class LiveChat
         ChatTurn turn, string? message, IReadOnlyList<string> addedFolders, Shell shell,
         CancellationToken cancellationToken)
     {
-        FileChanger? files = null;
+        ToolContext? context = null;
         try
         {
             var workingFolder = Folder ?? ScratchFolder;
@@ -387,22 +403,12 @@ public sealed class LiveChat
             Directory.CreateDirectory(ScratchFolder);
             var server = _dependencies.GetSettings().Server
                 ?? throw new InvalidOperationException("There is no server to send this to. Add one in the server settings.");
-            files = new FileChanger(
-                ScratchFolder, _dependencies.Store.DataFolder, _dependencies.Store.GetBackupsFolder(Id),
-                GetFolders, turn.Allowance, AsksBeforeEdits,
-                (path, token) => AskAboutFolderAsync(turn, path, token),
-                (path, token) => AskAboutEditAsync(turn, path, token),
-                change => RecordChange(turn, change), _dependencies.FileGate);
-            var commands = new CommandApprover(
-                shell, () => _dependencies.GetSettings().Permissions, SavePrefixes,
-                (question, token) => AskAsync(turn, question, token));
-            var context = new ToolContext(
-                workingFolder, ScratchFolder, files, shell, commands,
-                new ProcessAccess(_dependencies.Processes, FollowProcess, UnfollowProcess),
-                text => ReportOutput(turn, text));
-            var loop = new AgentLoop(
-                _session, _dependencies.CreateClient(server), _dependencies.Tools, context,
-                () => _dependencies.GetSettings().GetMaxRoundTrips());
+            var run = new TurnRun(turn, workingFolder, shell, _dependencies.CreateClient(server));
+            context = CreateToolContext(
+                run, turn,
+                new ProcessAccess(_dependencies.Processes, (process, _) => FollowProcess(process), UnfollowProcess),
+                new SubagentAccess((prompt, token) => RunSubagentAsync(run, prompt, token)));
+            var loop = new AgentLoop(_session, run.Client, _dependencies.Tools, context, GetMaxRoundTrips);
             _ = FindContextSizeAsync(server);
 
             await foreach (var ev in loop.ContinueTurnAsync(cancellationToken).ConfigureAwait(false))
@@ -428,13 +434,108 @@ public sealed class LiveChat
         {
             _updated = DateTimeOffset.UtcNow;
             // Left when the turn was stopped before the tool had a result to say it in.
-            if (files?.TakeNote() is { } note) AddNote(note);
+            if (context?.Files.TakeNote() is { } note) AddNote(note);
         }
         Save(includingChat: true);
 
         // Only now, because the next run changes the messages that were being saved.
         lock (_gate) _isRunning = false;
         RaiseListItemChanged();
+    }
+
+    /// <summary>What the tools need, for the main model or a subagent.</summary>
+    /// <param name="turn">Where the calls are: the turn of the chat, or that of the subagent.</param>
+    private ToolContext CreateToolContext(
+        TurnRun run, ChatTurn turn, ProcessAccess processes, SubagentAccess? subagents)
+    {
+        var files = new FileChanger(
+            ScratchFolder, _dependencies.Store.DataFolder, _dependencies.Store.GetBackupsFolder(Id),
+            GetFolders, run.Turn.Allowance, AsksBeforeEdits,
+            (path, token) => AskAboutFolderAsync(turn, path, token),
+            (path, token) => AskAboutEditAsync(turn, path, token),
+            change => RecordChange(turn, change), _dependencies.FileGate);
+        var commands = new CommandApprover(
+            run.Shell, () => _dependencies.GetSettings().Permissions, SavePrefixes,
+            (question, token) => AskAsync(turn, question, token));
+        return new ToolContext(
+            run.WorkingFolder, ScratchFolder, files, run.Shell, commands, processes,
+            text => ReportOutput(turn, text), subagents);
+    }
+
+    /// <summary>Runs a subagent on the card of the call that is running, and waits until it has ended. Only
+    /// called by the tool, while the run waits for it.</summary>
+    /// <param name="cancellationToken">That of the run.</param>
+    private async Task<ToolResult> RunSubagentAsync(TurnRun run, string prompt, CancellationToken cancellationToken)
+    {
+        var turn = new ChatTurn(prompt);
+        var processes = new SubagentProcesses(_processes);
+        var context = CreateToolContext(
+            run, turn,
+            new ProcessAccess(
+                _dependencies.Processes,
+                (process, isNew) =>
+                {
+                    lock (_gate) processes.Follow(process, isNew);
+                    // At once, as for the main model.
+                    Save(includingChat: false);
+                },
+                process =>
+                {
+                    lock (_gate) processes.Unfollow(process);
+                }),
+            subagents: null);
+        var systemPrompt = SystemPrompt.Build(
+            _dependencies.GetSettings().SystemPrompt, run.WorkingFolder, AddedFolders, ScratchFolder, run.Shell.Name,
+            isSubagent: true);
+        var subagent = new SubagentRun(
+            turn, systemPrompt, run.Client, _dependencies.Tools, context, GetMaxRoundTrips,
+            (question, token) => AskAsync(turn, question, token),
+            ev =>
+            {
+                if (ev is ToolCallResultEvent) Save(includingChat: true);
+                Changed?.Invoke();
+            },
+            cancellationToken);
+
+        lock (_gate) _subagent = subagent;
+        GetRunningCall(run.Turn).Subagent = turn;
+        // So that the card is still there if the app ends before the first result.
+        Save(includingChat: true);
+        Changed?.Invoke();
+
+        // It is stopped by the token too, but has to end before the turn of the chat does.
+        var end = await subagent.RunAsync().ConfigureAwait(false);
+        lock (_gate)
+        {
+            _subagent = null;
+            string[] facts =
+            [
+                .. SubagentEnd.DescribeFiles(turn, path => ToolPaths.Display(run.WorkingFolder, path)),
+                .. SubagentEnd.DescribeProcesses(processes.GetRunning()),
+            ];
+            if (end.Outcome != SubagentOutcome.Stopped || !cancellationToken.IsCancellationRequested)
+                return end.ToToolResult(facts);
+
+            // There is no result to say it in.
+            AddNote(SubagentEnd.StoppedNote);
+            foreach (var fact in facts) AddNote(fact);
+        }
+        throw new OperationCanceledException(cancellationToken);
+    }
+
+    /// <summary>Has the model told about a subagent that was working when the app ended. This doesn't save the
+    /// chat, so the next load can find the same again, and by then the notes may have been saved.</summary>
+    // Only for the constructor.
+    private void AddNotesAboutInterruptedSubagent(SavedTurn turn)
+    {
+        var interrupted = turn.Items.OfType<SavedToolCall>()
+            .Select(call => call.Subagent)
+            .FirstOrDefault(subagent => subagent is { Status: TurnStatus.Running });
+        if (interrupted is null || _notes.Contains(SubagentEnd.StoppedNote)) return;
+
+        AddNote(SubagentEnd.StoppedNote);
+        // Its processes have ended with the app, and get notes of their own.
+        foreach (var fact in SubagentEnd.DescribeFiles(interrupted.ToTurn(), GetShownPath)) AddNote(fact);
     }
 
     /// <param name="cancellationToken">Only heeded until files are touched, so that no turn is left half
@@ -486,6 +587,8 @@ public sealed class LiveChat
         lock (_gate) return _folder is null ? [.. _addedFolders] : [_folder, .. _addedFolders];
     }
 
+    private int GetMaxRoundTrips() => _dependencies.GetSettings().GetMaxRoundTrips();
+
     private bool AsksBeforeEdits() => _dependencies.GetSettings().Permissions is { AskBeforeEdits: true };
 
     /// <summary>Asks the user whether a tool can change a file outside the chat's folders, and adds the
@@ -496,8 +599,8 @@ public sealed class LiveChat
         var change = AsksBeforeEdits() ? await ReadProposedChangeAsync(call, path, cancellationToken).ConfigureAwait(false) : null;
         var question = new WriteQuestion(call.ToolName, path, change);
         var answer = await AskAsync(turn, question, cancellationToken).ConfigureAwait(false);
-        // Without a note, because the result of the tool says it.
-        if (answer.FolderToAdd is { } folder) AddFolder(folder, withNote: false);
+        // The result of the tool tells the model that asked. After a subagent, the main model needs a note.
+        if (answer.FolderToAdd is { } folder) AddFolder(folder, withNote: question.IsFromSubagent);
         return answer;
     }
 
@@ -531,7 +634,11 @@ public sealed class LiveChat
         ChatTurn turn, UserQuestion<TAnswer> question, CancellationToken cancellationToken)
     {
         turn.Activity = TurnActivity.WaitingForUser;
-        lock (_gate) _question = question;
+        lock (_gate)
+        {
+            question.IsFromSubagent = _subagent?.Turn == turn;
+            _question = question;
+        }
         RaiseListItemChanged();
         try
         {
@@ -627,7 +734,8 @@ public sealed class LiveChat
     }
 
     /// <summary>Saves the chat, or only its <c>session.json</c>. Only the run can save the whole chat,
-    /// because it changes the messages. A failure is kept in <see cref="SaveError"/>.</summary>
+    /// because it changes the messages, or a subagent while the run waits for it. A failure is kept in
+    /// <see cref="SaveError"/>.</summary>
     private void Save(bool includingChat)
     {
         lock (_saveGate)
@@ -756,10 +864,15 @@ public sealed class LiveChat
 
     private static bool IsSameFolder(string folder, string? other) => folder.Equals(other, WriteRules.PathComparison);
 
-    private static string Describe(Exception ex)
+    /// <summary>What went wrong, for the user.</summary>
+    internal static string Describe(Exception ex)
     {
         // Some messages only say "see inner exception".
         var cause = ex.GetBaseException().Message;
         return ex.Message.Contains(cause, StringComparison.Ordinal) ? ex.Message : $"{ex.Message} {cause}";
     }
+
+    /// <summary>What a run and the subagents in it share.</summary>
+    /// <param name="Turn">The turn of the chat.</param>
+    private sealed record TurnRun(ChatTurn Turn, string WorkingFolder, Shell Shell, IChatCompletionClient Client);
 }

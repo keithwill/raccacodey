@@ -20,7 +20,7 @@ internal static class TestToolContext
         // Doesn't touch the disk, because there is no such folder.
         new ProcessAccess(
             new ProcessManager(new AppPaths(Path.Combine(workingFolder, "no data"))),
-            _ => throw new InvalidOperationException("This tool shouldn't start processes."),
+            (_, _) => throw new InvalidOperationException("This tool shouldn't start processes."),
             _ => throw new InvalidOperationException("This tool shouldn't use processes.")),
         _ => throw new InvalidOperationException("This tool shouldn't report output."));
 

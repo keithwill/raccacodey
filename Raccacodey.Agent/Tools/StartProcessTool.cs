@@ -48,7 +48,7 @@ public sealed class StartProcessTool : ITool
         }
         if (start.Process is not { } process) return ToolResult.Error(start.Error!);
 
-        processes.Follow(process);
+        processes.Follow(process, !start.WasRunning);
         if (!start.WasRunning) await process.WaitForEndAsync(WaitTime, cancellationToken).ConfigureAwait(false);
 
         var status = process.Status;

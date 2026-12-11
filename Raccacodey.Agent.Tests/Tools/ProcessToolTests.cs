@@ -24,7 +24,8 @@ public class ProcessToolTests : ToolTests
     private TestApprover _approver = null!;
     private ProcessManager _manager = null!;
 
-    // The names that the chat was told to follow, and with "-" those that it was told not to.
+    // The names that the chat was told to follow, with "=" if the process was already running, and with "-" those that
+    // it was told not to.
     private List<string> _followed = null!;
 
     [SetUp]
@@ -46,7 +47,8 @@ public class ProcessToolTests : ToolTests
         Shell = Shell,
         Commands = _approver,
         Processes = new ProcessAccess(
-            _manager, process => _followed.Add(process.Name), process => _followed.Add($"-{process.Name}")),
+            _manager, (process, isNew) => _followed.Add(isNew ? process.Name : $"={process.Name}"),
+            process => _followed.Add($"-{process.Name}")),
     };
 
     [Test]
@@ -139,7 +141,7 @@ public class ProcessToolTests : ToolTests
             "The background process \"web\" was already running with this command, so nothing was started.\nhello")));
         Assert.That(_approver.Asked, Has.Count.EqualTo(1));
         Assert.That(_manager.Processes, Has.Count.EqualTo(1));
-        Assert.That(_followed, Is.EqualTo(new[] { "web", "web" }));
+        Assert.That(_followed, Is.EqualTo(new[] { "web", "=web" }));
     }
 
     [Test]

@@ -11,8 +11,9 @@ public sealed class ToolSet
     {
         ArgumentNullException.ThrowIfNull(tools);
 
+        Tools = [.. tools];
         var definitions = new List<ChatTool>();
-        foreach (var tool in tools)
+        foreach (var tool in Tools)
         {
             if (!_byName.TryAdd(tool.Name, tool))
                 throw new ArgumentException($"There are two tools named '{tool.Name}'.", nameof(tools));
@@ -20,6 +21,9 @@ public sealed class ToolSet
         }
         Definitions = definitions;
     }
+
+    /// <summary>In the order they were given.</summary>
+    public IReadOnlyList<ITool> Tools { get; }
 
     /// <summary>What to send to the model, in the order the tools were given.</summary>
     public IReadOnlyList<ChatTool> Definitions { get; }

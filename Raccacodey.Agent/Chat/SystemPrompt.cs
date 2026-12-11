@@ -15,6 +15,9 @@ public static class SystemPrompt
         "You are a coding assistant.\n\n"
         + "Your responses are rendered as GitHub-flavored Markdown — use fenced code blocks for code, and standard Markdown for emphasis, lists, and tables.";
 
+    private const string SubagentText =
+        "You are working as a subagent on the task in the first message. Nobody can answer questions, so make reasonable assumptions. When you have finished, call subagent_result with what the task asks for, what you changed, and anything that is left to do. Keep it short and leave out the steps. Nothing else you write is passed on.";
+
     /// <summary>Includes the working folder's <c>AGENTS.md</c>, unless it is missing, blank or can't
     /// be read.</summary>
     /// <param name="text">What the user wants in place of <see cref="BuiltInText"/>, which is used if
@@ -24,20 +27,20 @@ public static class SystemPrompt
     /// <param name="otherFolders">The other folders the chat can write in.</param>
     /// <param name="scratchFolder">The chat's own folder for temporary files.</param>
     /// <param name="shell">The name of the shell that commands run in.</param>
+    /// <param name="isSubagent">Whether this is for a subagent, which is then told what that means.</param>
     public static string Build(
-        string? text, string workingFolder, IReadOnlyList<string> otherFolders, string scratchFolder, string shell)
+        string? text, string workingFolder, IReadOnlyList<string> otherFolders, string scratchFolder, string shell,
+        bool isSubagent = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workingFolder);
         ArgumentNullException.ThrowIfNull(otherFolders);
         ArgumentException.ThrowIfNullOrWhiteSpace(scratchFolder);
         ArgumentException.ThrowIfNullOrWhiteSpace(shell);
 
+        List<string> sections = [string.IsNullOrWhiteSpace(text) ? BuiltInText : text.Trim()];
+        if (isSubagent) sections.Add(SubagentText);
         // Forward slashes, like every path the tools show.
-        List<string> sections =
-        [
-            string.IsNullOrWhiteSpace(text) ? BuiltInText : text.Trim(),
-            $"Working folder: {ToolPaths.ToForwardSlashes(workingFolder)}",
-        ];
+        sections.Add($"Working folder: {ToolPaths.ToForwardSlashes(workingFolder)}");
 
         // One on each line, because a name can have a comma in it.
         if (otherFolders.Count > 0)

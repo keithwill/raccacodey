@@ -1,6 +1,7 @@
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Processes;
+using Raccacodey.Agent.Subagents;
 
 namespace Raccacodey.Agent.Tools;
 
@@ -15,6 +16,7 @@ namespace Raccacodey.Agent.Tools;
 /// <param name="ReportOutput">Shows more output to the user while the tool runs. The texts are put together
 /// as they are. Can be called from any thread, but not by two at once, or after the tool has
 /// ended.</param>
+/// <param name="Subagents">Null for a subagent, which can't have any.</param>
 public sealed record ToolContext(
     string WorkingFolder,
     string ScratchFolder,
@@ -22,4 +24,5 @@ public sealed record ToolContext(
     Shell Shell,
     ICommandApprover Commands,
     ProcessAccess Processes,
-    Action<string> ReportOutput);
+    Action<string> ReportOutput,
+    SubagentAccess? Subagents = null);

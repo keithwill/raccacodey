@@ -76,7 +76,7 @@ public class ChatSubagentTests
         await UntilAsync(() => _chats.Tool.Invocations.Count == 1);
         var call = (ToolCallItem)chat.Turns[0].Items.Single();
         call.Subagent = MakeSubagent();
-        // Nothing saves the chat while a subagent works yet.
+        // The chat doesn't know this subagent, so it doesn't save the chat for it.
         _chats.Store.WriteChat(chat.Id, _chats.Store.ReadChat(chat.Id) with { Turns = [SavedTurn.From(chat.Turns[0])] });
 
         _chats.Reload();
