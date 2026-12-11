@@ -224,7 +224,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Unit tests for the ends: failure of both forms, a lost connection, Stop and a pause during the summary. The history must then be as it was.
   - Unit tests for the client: each error in the table, as a status and inside the stream, and other errors, which stay as they are.
 
-- [ ] **4. Chats and subagents**
+- [x] **4. Chats and subagents** (63cdcf8)
   - Add `SummaryItem` and its saved form, the facts, the switch in `AppSettings`, and `LiveChat.SummarizeAsync`. Give the loops of `LiveChat` and `SubagentRun` a summarizer.
   - Handle `ReplyDroppedEvent` in the count of `LiveChat`. In `SubagentRun`, only take a request off after an error if one had started.
   - Let `TestChats` find the replies of a chat also after a summary.
