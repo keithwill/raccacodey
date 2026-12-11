@@ -23,6 +23,23 @@ html, body {
     cursor: pointer;
 }
 
+/* MudBlazor gives the text of an alert the darker shade, which isn't readable on the grays. See AppTheme. */
+.mud-alert-text-warning, .mud-alert-outlined-warning {
+    color: var(--mud-palette-warning-lighten);
+}
+
+.mud-alert-text-error, .mud-alert-outlined-error {
+    color: var(--mud-palette-error-lighten);
+}
+
+.mud-alert-text-success, .mud-alert-outlined-success {
+    color: var(--mud-palette-success-lighten);
+}
+
+.mud-alert-text-info, .mud-alert-outlined-info {
+    color: var(--mud-palette-info-lighten);
+}
+
 /* Used by ReasoningCard, SummaryCard and ToolCallCard, so it can't be in their own styles. */
 .card {
     margin: 0.125rem 0;

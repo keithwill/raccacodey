@@ -44,13 +44,18 @@ internal static class AppTheme
             SuccessContrastText = "#1f2023",
             InfoContrastText = "#1f2023",
 
-            // MudBlazor uses the darker shade as the text of an alert, and as the background of a filled button under
-            // the mouse. On these grays a darker shade isn't readable as text, so it is lighter here, which also
-            // works for the buttons, whose text is dark.
-            WarningDarken = "#ffa47a",
-            ErrorDarken = "#ff8e99",
-            SuccessDarken = "#3fd9a5",
-            InfoDarken = "#7dbdff",
+            // MudBlazor uses the darker shade as the background of a filled button under the mouse, and as the text of
+            // an alert. These are MudBlazor's own darker shades, so that the buttons get darker under the mouse, and
+            // their dark text stays readable on them. A darker shade isn't readable as text on these grays, so
+            // app.css gives alerts the lighter shade instead.
+            WarningDarken = "#ff742e",
+            ErrorDarken = "#ff5263",
+            SuccessDarken = "#099a6c",
+            InfoDarken = "#0a85ff",
+            WarningLighten = "#ffa47a",
+            ErrorLighten = "#ff8e99",
+            SuccessLighten = "#3fd9a5",
+            InfoLighten = "#7dbdff",
         },
     };
 }
