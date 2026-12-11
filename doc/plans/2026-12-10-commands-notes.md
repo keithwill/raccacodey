@@ -73,3 +73,12 @@ What each step of the [plan](2026-12-10-commands.md) learned that later steps ne
 - **Decisions**: closing the page drops unsaved text in the server and prompt sections, without asking. "Use the built-in text" only fills the field, and Save saves it. Blank text and the built-in one are saved as no prompt, so that a later version can improve it. If the chosen shell is gone, none of the shells is selected, and the setting stays until the user picks one. Deleting the chat on screen also closes the page, because another chat is shown.
 - **For step 10, the README**: the switch, the shell and the prefixes are saved at once, and the server and the prompt with their Save buttons.
 - **Repeating the checks**: for a shell that is gone, set `shell` to `pwsh` in `settings.json` and start the app with a PATH without PowerShell 7. For a save that fails, make a folder named `settings.json.tmp` in the data folder. The question under the open page is inert, so "Always allow" has to be pressed with `click()` from a script. When typing over the debug port, wait a little before Enter, because a form whose button is still off isn't submitted.
+
+## Step 10: Publish and document
+
+- **The published app passes the checks of steps 7, 8 and 9**, driven over the debug port, and those of step 7 also with Git Bash. `win-x64` is 96 MB, `linux-x64` 98 MB and `osx-arm64` 103 MB.
+- **For step 4 of the build order, permissions**: `ICommandApprover.ApproveAsync` takes the name of the tool, the command, the directory and the prefixes, so `start_process` can use it as it is. The question says "wants to run a command" for every tool.
+- **For step 4, stopping**: killing the process tree misses the programs of Git Bash that have lost their parent (see step 3). For `run_command` they end by themselves sooner or later, but a server or a watcher wouldn't, and "all of them are stopped when the app closes" in the design wouldn't hold.
+- **For step 4, texts to change**: the description of `run_command` doesn't send anything to `start_process` yet, as the design wants. The README says that background processes can't be started.
+- **For step 5 of the build order, the subagent**: `LiveChat.Question` holds one question, and `LiveChat` finds the change that a question shows through the running card of the turn. A subagent's calls have no card there.
+- **Repeating the checks**: those of step 8 need the chat with the folder to be open. After a restart there is a new chat, which works in its scratch folder and so isn't asked about.
