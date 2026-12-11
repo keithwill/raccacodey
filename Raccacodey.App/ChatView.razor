@@ -12,13 +12,34 @@
     </header>
 
     <div class="log" @ref="_log">
-        <div class="turns">
-            @foreach (var turn in _turns)
-            {
-                <ChatTurnView @key="turn" Chat="Chat" Turn="turn" CanContinue="turn == _turnToContinue" OnContinue="Continue"
-                              CanUndo="!_isRunning && turn.CanUndo" />
-            }
-        </div>
+        @if (_turns.Count == 0)
+        {
+            @* Until the first message, what to do and what to expect. *@
+            <div class="empty">
+                <img src="raccacodey.svg" alt="" width="96" height="96" />
+                <h2>What can I help with?</h2>
+                <p>
+                    To work on a project, choose its folder with the folder button above before your first message.
+                    It becomes the working folder, where commands run and paths start. Without one, I work in a
+                    scratch folder of this chat.
+                </p>
+                <p>
+                    I can read any file you can, change files in the chat's folders, and run commands. I ask before
+                    writing anywhere else, and before a command you haven't allowed. Every change to a file can be
+                    undone.
+                </p>
+            </div>
+        }
+        else
+        {
+            <div class="turns">
+                @foreach (var turn in _turns)
+                {
+                    <ChatTurnView @key="turn" Chat="Chat" Turn="turn" CanContinue="turn == _turnToContinue" OnContinue="Continue"
+                                  CanUndo="!_isRunning && turn.CanUndo" />
+                }
+            </div>
+        }
     </div>
 
     @if (Chat.SaveError is { } saveError)

@@ -37,6 +37,35 @@ h1 {
     padding: 1rem 2.5rem;
 }
 
+.empty {
+    min-height: 100%;
+    max-width: 34rem;
+    margin: 0 auto;
+    padding: 2rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    text-align: center;
+    color: var(--mud-palette-text-secondary);
+}
+
+.empty img {
+    opacity: 0.6;
+    margin-bottom: 0.5rem;
+}
+
+.empty h2 {
+    font-size: 1.25rem;
+    font-weight: 500;
+}
+
+.empty p {
+    font-size: 0.875rem;
+    line-height: 1.5;
+}
+
 .save-error {
     flex: none;
     width: calc(100% - 2rem);

@@ -20,6 +20,12 @@ nav {
     padding: 0 0.5rem 0.5rem;
 }
 
+.no-chats {
+    padding: 0.375rem 0.625rem;
+    font-size: 0.875rem;
+    color: var(--mud-palette-text-secondary);
+}
+
 .item {
     display: flex;
     align-items: center;

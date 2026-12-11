@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Raccacodey's raccoon, seen from the front. The source of the .ico and .png beside it, which
+       tools/make-icon.py makes. -->
+
+  <!-- The ears, with darker insides -->
+  <ellipse cx="60" cy="56" rx="40" ry="48" transform="rotate(-28 60 56)" fill="#7d8088"/>
+  <ellipse cx="196" cy="56" rx="40" ry="48" transform="rotate(28 196 56)" fill="#7d8088"/>
+  <ellipse cx="58" cy="50" rx="20" ry="28" transform="rotate(-28 58 50)" fill="#2a2b2f"/>
+  <ellipse cx="198" cy="50" rx="20" ry="28" transform="rotate(28 198 50)" fill="#2a2b2f"/>
+
+  <!-- The head, widest at the cheeks -->
+  <path d="M128 44 C196 44 238 92 246 150 C250 182 220 214 186 226 C162 236 146 240 128 240
+           C110 240 94 236 70 226 C36 214 6 182 10 150 C18 92 60 44 128 44 Z" fill="#9a9da5"/>
+
+  <!-- The pale brow above the mask -->
+  <path d="M40 116 C60 78 104 70 128 92 C152 70 196 78 216 116 Z" fill="#e6e3dd"/>
+
+  <!-- The dark stripe down the forehead -->
+  <path d="M116 50 L140 50 L136 112 L120 112 Z" fill="#45474e"/>
+
+  <!-- The mask across the eyes -->
+  <path d="M10 136 C26 104 70 100 104 118 C116 124 122 130 128 130 C134 130 140 124 152 118
+           C186 100 230 104 246 136 C240 168 208 178 176 170 C156 165 144 160 128 160
+           C112 160 100 165 80 170 C48 178 16 168 10 136 Z" fill="#1f2023"/>
+
+  <!-- The eyes, in the amber of the theme -->
+  <circle cx="80" cy="138" r="15" fill="#e0a43a"/>
+  <circle cx="176" cy="138" r="15" fill="#e0a43a"/>
+
+  <!-- The pale muzzle and the nose -->
+  <path d="M128 150 C164 150 190 172 190 198 C190 222 160 236 128 236
+           C96 236 66 222 66 198 C66 172 92 150 128 150 Z" fill="#e6e3dd"/>
+  <path d="M110 176 C110 168 146 168 146 176 C146 188 136 194 128 194 C120 194 110 188 110 176 Z" fill="#1f2023"/>
+</svg>

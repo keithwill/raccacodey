@@ -12,6 +12,10 @@
     </div>
 
     <nav aria-label="Chats">
+        @if (Chats.Chats.Count == 0)
+        {
+            <p class="no-chats">Your chats appear here once they have a message.</p>
+        }
         @foreach (var item in Chats.Chats)
         {
             var isCurrent = item.Id == Chat.Id;
