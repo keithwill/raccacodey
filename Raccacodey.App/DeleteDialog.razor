@@ -2,7 +2,7 @@
    deletes, so that holding Enter in the menu would be enough. *@
 <MudDialog DefaultFocus="DefaultFocus.FirstChild">
     <DialogContent>
-        <div class="question">“@Title” will be deleted@(HasScratchFiles ? ", and so will the files in its scratch folder" : null). This can't be undone.</div>
+        <div class="consequence">“@Title” will be deleted@(HasScratchFiles ? ", and so will the files in its scratch folder" : null). This can't be undone.</div>
         @if (Processes.Count > 0)
         {
             <div class="processes">These background processes run in it and will be stopped:</div>
