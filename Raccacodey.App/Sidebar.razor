@@ -1,4 +1,5 @@
-@* The list of chats, and what can be done with them. Bind Chat to the chat on screen. *@
+@* The list of chats, and what can be done with them, and the button for the processes. Bind Chat to the chat on
+   screen. *@
 @implements IDisposable
 @inject ChatManager Chats
 @inject IDialogService Dialogs
@@ -33,15 +34,27 @@
             </div>
         }
     </nav>
+
+    <ProcessesButton @ref="_processesButton" IsOpen="ShowsProcesses" OnClick="OnProcesses" />
 </aside>
 
 @code {
     // The chat that is being read from disk to be shown.
     private Guid? _opening;
+    private ProcessesButton _processesButton = null!;
 
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
 
     [Parameter] public EventCallback<LiveChat> ChatChanged { get; set; }
+
+    /// <summary>Whether the page with the processes is open.</summary>
+    [Parameter] public bool ShowsProcesses { get; set; }
+
+    /// <summary>Raised by the button that opens that page.</summary>
+    [Parameter] public EventCallback OnProcesses { get; set; }
+
+    /// <summary>For when that page has closed.</summary>
+    public ValueTask FocusProcessesButtonAsync() => _processesButton.FocusAsync();
 
     protected override void OnInitialized() => Chats.Changed += OnChatsChanged;
 
@@ -93,6 +106,7 @@
         {
             { dialog => dialog.Title, item.Title },
             { dialog => dialog.HasScratchFiles, Chats.HasScratchFiles(item.Id) },
+            { dialog => dialog.Processes, Chats.GetScratchProcesses(item.Id) },
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
         var dialog = await Dialogs.ShowAsync<DeleteDialog>("Delete chat?", parameters, options);

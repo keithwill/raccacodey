@@ -1,0 +1,35 @@
+@* The frame of a page that is shown in place of the chat, with its title and the button that closes it. *@
+@inject IJSRuntime JS
+
+<section class="page" aria-labelledby="page-title" tabindex="-1" @ref="_page">
+    <header>
+        <h1 id="page-title">@Title</h1>
+        <button type="button" class="close" title="Close" aria-label="@($"Close {Title.ToLowerInvariant()}")"
+                @ref="_closeButton" @onclick="OnClose">
+            <MudIcon Icon="@Icons.Material.Filled.Close" />
+        </button>
+    </header>
+
+    @ChildContent
+</section>
+
+@code {
+    private ElementReference _page;
+    private ElementReference _closeButton;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>Raised by the button, and by Escape.</summary>
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+
+    /// <summary>Has the space below the title, and has to scroll by itself.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await JS.InvokeVoidAsync("raccacodeyPage.closeOnEscape", _closeButton);
+        // The page and not the first thing in it, because that isn't what most visits are about.
+        await _page.FocusAsync();
+    }
+}

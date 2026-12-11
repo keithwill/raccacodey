@@ -1,0 +1,47 @@
+@* Opens the page with the background processes, and shows how many haven't ended. *@
+@implements IDisposable
+@inject ProcessManager Processes
+
+<div class="processes">
+    <MudButton @ref="_button" StartIcon="@Icons.Material.Outlined.Terminal" FullWidth="true"
+               aria-current="@(IsOpen ? "page" : null)" OnClick="OnClick">
+        <span class="name">Processes</span>
+        @if (_count > 0)
+        {
+            <span class="count" title="@_count running">@_count<span class="mud-sr-only"> running</span></span>
+        }
+    </MudButton>
+</div>
+
+@code {
+    private MudButton _button = null!;
+    private RenderLimiter _limiter = null!;
+    private int _count;
+
+    /// <summary>Whether the page is open.</summary>
+    [Parameter] public bool IsOpen { get; set; }
+
+    [Parameter] public EventCallback OnClick { get; set; }
+
+    public ValueTask FocusAsync() => _button.FocusAsync();
+
+    protected override void OnInitialized()
+    {
+        _limiter = new RenderLimiter(InvokeAsync, Update);
+        Processes.Changed += _limiter.Request;
+        _count = Count();
+    }
+
+    // Also called for every change of the output, which isn't shown here.
+    private void Update()
+    {
+        var count = Count();
+        if (count == _count) return;
+        _count = count;
+        StateHasChanged();
+    }
+
+    private int Count() => Processes.Processes.Count(process => process.Status.State != ProcessState.Ended);
+
+    public void Dispose() => Processes.Changed -= _limiter.Request;
+}

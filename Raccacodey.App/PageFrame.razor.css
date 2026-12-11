@@ -1,0 +1,39 @@
+.page {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    outline: 0;
+    background: var(--mud-palette-background);
+}
+
+/* As high as the header of the chat, so that nothing moves. */
+header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    min-height: 3.5rem;
+    padding: 0.25rem 0.5rem 0.25rem 1rem;
+    border-bottom: 1px solid var(--mud-palette-divider);
+}
+
+h1 {
+    flex: 1;
+    font-size: 1rem;
+    font-weight: 400;
+}
+
+.close {
+    display: flex;
+    padding: 0.75rem;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.close:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.close:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+}

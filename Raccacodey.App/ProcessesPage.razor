@@ -1,0 +1,184 @@
+@* The background processes of all chats with their output, in place of the chat. *@
+@implements IDisposable
+@inject IJSRuntime JS
+@inject ProcessManager Processes
+
+<PageFrame Title="Processes" OnClose="OnClose">
+    @if (_chosen is null)
+    {
+        <div class="empty">
+            There are no background processes. The model starts one when something has to keep running, such as a dev
+            server, a watcher or a game. All chats share them, and they are stopped when Raccacodey closes.
+        </div>
+    }
+    else
+    {
+        <ul aria-label="Background processes">
+            @foreach (var process in _processes)
+            {
+                var status = process.Status;
+                var isChosen = process == _chosen;
+                var command = CommandText.Show(process.Command);
+                var name = CommandText.Show(process.Name);
+                <li @key="process.Id">
+                    <div class="item @(isChosen ? "chosen" : null)">
+                        <button type="button" class="choose" aria-current="@(isChosen ? "true" : null)" @onclick="() => Choose(process)">
+                            <span class="first-line">
+                                <span class="name">@name</span>
+                                <span class="state @GetStateClass(status)">@Describe(status)</span>
+                                <span class="time">@(status.State == ProcessState.Ended ? "started" : "since") @GetTime(process.Started)</span>
+                            </span>
+                            <span class="command" title="@command">@command.ReplaceLineEndings(" ")</span>
+                            <span class="directory" title="@process.WorkingDirectory">@CommandText.Show(process.WorkingDirectory)</span>
+                        </button>
+                        <MudButton @ref="_restartButtons[process.Id]" Size="Size.Small" StartIcon="@Icons.Material.Filled.RestartAlt"
+                                   OnClick="() => RestartAsync(process)" aria-label="@($"Restart {name}")">Restart</MudButton>
+                        @if (status.State != ProcessState.Ended)
+                        {
+                            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Stop" Color="Color.Error"
+                                       OnClick="() => StopAsync(process)" aria-label="@($"Stop {name}")">Stop</MudButton>
+                        }
+                    </div>
+                    @if (_errors.TryGetValue(process.Id, out var error))
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-1">@error</MudAlert>
+                    }
+                </li>
+            }
+        </ul>
+
+        <section class="output" aria-labelledby="output-title">
+            <div class="output-header">
+                <h2 id="output-title">Output of @CommandText.Show(_chosen.Name)</h2>
+                @if (_output.Files is [.., var newest])
+                {
+                    var folder = Path.GetDirectoryName(newest)!;
+                    var files = $"{string.Join(", ", _output.Files.Select(Path.GetFileName))} in {folder}";
+                    <div class="files" title="@files">@files</div>
+                    <MudIconButton Icon="@Icons.Material.Outlined.FolderOpen" Size="Size.Small" OnClick="() => _openError = FileManager.Open(folder)"
+                                   title="Open in the file manager" aria-label="Open the folder in the file manager" />
+                }
+            </div>
+            @if (_openError is not null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-1">@_openError</MudAlert>
+            }
+            @if (_output.FileError is { } fileError)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-1">The output isn't being saved any more. Details: @fileError</MudAlert>
+            }
+            @if (_output.Text.Length == 0)
+            {
+                <div class="hint">No output@(_chosen.Status.State == ProcessState.Ended ? null : " yet")</div>
+            }
+            else
+            {
+                @if (_output.LeftOut > 0)
+                {
+                    <div class="hint">Only the end of it is shown here.</div>
+                }
+                @* Another process or another start has an element of its own, which begins at the end. *@
+                <pre @key="(_chosen.Id, _chosen.Started)" @ref="_text" tabindex="0" role="region" aria-labelledby="output-title">@_output.Text</pre>
+            }
+        </section>
+    }
+</PageFrame>
+
+@code {
+    private readonly Dictionary<Guid, MudButton> _restartButtons = [];
+    private readonly HashSet<Guid> _restarting = [];
+    private readonly Dictionary<Guid, string> _errors = [];
+    private RenderLimiter _limiter = null!;
+    private IReadOnlyList<BackgroundProcess> _processes = [];
+    private BackgroundProcess? _chosen;
+    private OutputSnapshot _output = new("", 0, [], null);
+    private string? _openError;
+    private ElementReference _text;
+
+    // Gets the focus after the next render, when the rows are where they belong.
+    private Guid? _focusRestart;
+
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _limiter = new RenderLimiter(InvokeAsync, () =>
+        {
+            Read();
+            StateHasChanged();
+        });
+        Processes.Changed += _limiter.Request;
+        Read();
+    }
+
+    private void Read()
+    {
+        _processes = Processes.Processes;
+        // A new process that has taken the name of the chosen one is shown in its place.
+        _chosen = _processes.FirstOrDefault(process => process.Name.Equals(_chosen?.Name, StringComparison.OrdinalIgnoreCase))
+            ?? _processes.FirstOrDefault();
+        if (_chosen is not null) _output = _chosen.ReadOutput();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_chosen is not null && _output.Text.Length > 0) await JS.InvokeVoidAsync("raccacodeyChat.follow", _text, false);
+
+        if (_focusRestart is not { } id) return;
+        _focusRestart = null;
+        if (_restartButtons.TryGetValue(id, out var button)) await button.FocusAsync();
+    }
+
+    private void Choose(BackgroundProcess process)
+    {
+        _chosen = process;
+        _openError = null;
+        Read();
+    }
+
+    private async Task StopAsync(BackgroundProcess process)
+    {
+        await Processes.StopAsync(process);
+        Read();
+        // The button that had the focus is gone.
+        _focusRestart = process.Id;
+    }
+
+    private async Task RestartAsync(BackgroundProcess process)
+    {
+        // A double click would start it twice.
+        if (!_restarting.Add(process.Id)) return;
+        _errors.Remove(process.Id);
+
+        var error = await Processes.RestartAsync(process);
+        _restarting.Remove(process.Id);
+        if (error is not null) _errors[process.Id] = error;
+        Read();
+        // Moving the row to its new place takes the focus from it.
+        _focusRestart = process.Id;
+    }
+
+    private static string Describe(ProcessStatus status) => status switch
+    {
+        { State: ProcessState.Running } => "Running",
+        { State: ProcessState.LeftRunning } => "Command ended, something it started is still running",
+        { WasStopped: true } => "Stopped",
+        _ => $"Ended with exit code {status.ExitCode}",
+    };
+
+    private static string? GetStateClass(ProcessStatus status) => status switch
+    {
+        { State: ProcessState.Running } => "running",
+        { State: ProcessState.LeftRunning } => "left-running",
+        { ExitCode: not (null or 0) } => "failed",
+        _ => null,
+    };
+
+    private static string GetTime(DateTimeOffset time)
+    {
+        var local = time.ToLocalTime();
+        return local.ToString(local.Date == DateTime.Today ? "t" : "g");
+    }
+
+    public void Dispose() => Processes.Changed -= _limiter.Request;
+}

@@ -30,8 +30,15 @@
 //   fail       a command that ends with the exit code 3, and a broad prefix
 //   output     a command with more than 12,000 characters of output
 //   wait       a command that writes a line every second, for 15 seconds
-//   command    a command with a pipe to a built-in filter, and a prefix that fits. Each of these six fits
-//              the shell that the app says it uses, and ends with an answer that quotes the result
+//   crash      a call of start_process for a process that ends with the exit code 3 after 10 seconds
+//   window     one that opens a window, with winver. Only on Windows, elsewhere it is like (none)
+//   processes  a call of get_process_output without a name
+//   log        a call of get_process_output for the process of "server"
+//   halt       a call of stop_process for it
+//   server     a call of start_process for a process that writes a line every second without end, after an
+//              unfinished line on the error stream
+//   command    a command with a pipe to a built-in filter, and a prefix that fits. Each of these twelve
+//              fits the shell that the app says it uses, and ends with an answer that quotes the result
 //   (none)     a short plain reply that quotes the message
 //
 // Words in the notes that the app puts before a message don't count.
@@ -138,6 +145,23 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
         (name, send) = ("wait", () => UsesPowerShell()
             ? RunCommandAsync("1..15 | ForEach-Object { \"Line $_\"; Start-Sleep 1 }", "ForEach-Object")
             : RunCommandAsync("for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do echo \"Line $i\"; sleep 1; done", "echo"));
+    else if (Has("crash"))
+        (name, send) = ("crash", () => StartProcessAsync("crash", UsesPowerShell()
+            ? "\"This fails in 10 seconds\"; Start-Sleep 10; exit 3"
+            : "echo This fails in 10 seconds; sleep 10; exit 3"));
+    else if (Has("window") && OperatingSystem.IsWindows())
+        (name, send) = ("window", () => StartProcessAsync("window", "winver", "winver"));
+    else if (Has("processes"))
+        (name, send) = ("processes", () => CallToolAsync(reply, tool: "get_process_output", arguments: ["{}"]));
+    else if (Has("log"))
+        (name, send) = ("log", () => CallToolAsync(reply, tool: "get_process_output", arguments: InPieces(new { name = "server" })));
+    else if (Has("halt"))
+        (name, send) = ("halt", () => CallToolAsync(reply, tool: "stop_process", arguments: InPieces(new { name = "server" })));
+    // After those, because a message can say "the log of the server".
+    else if (Has("server"))
+        (name, send) = ("server", () => StartProcessAsync("server", UsesPowerShell()
+            ? "[Console]::Error.Write(\"Open the browser? (y/n) \"); for ($i = 1; ; $i++) { \"Request $i\"; Start-Sleep 1 }"
+            : "printf 'Open the browser? (y/n) ' >&2; i=0; while true; do i=$((i+1)); echo \"Request $i\"; sleep 1; done"));
     // Last, because a message can say "a command that fails".
     else if (Has("command"))
         (name, send) = ("command", () => RunCommandAsync(
@@ -159,6 +183,9 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
 
     Task RunCommandAsync(string command, params string[] prefixes) =>
         CallToolAsync(reply, tool: "run_command", arguments: InPieces(new { command, prefixes }));
+
+    Task StartProcessAsync(string process, string command, params string[] prefixes) =>
+        CallToolAsync(reply, tool: "start_process", arguments: InPieces(new { name = process, command, prefixes }));
 
     // The system prompt names the shell, and a note in a later message does if it has changed.
     bool UsesPowerShell() => messages.SelectMany(m => Regex.Matches(TextOf(m), "Commands (now )?run in:? .*"))

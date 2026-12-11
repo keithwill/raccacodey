@@ -1,4 +1,5 @@
-window.raccacodeySettings = {
+// For PageFrame.
+window.raccacodeyPage = {
     // Escape presses the close button, wherever the focus is, until that button is gone.
     closeOnEscape: function (closeButton) {
         if (!closeButton) return;

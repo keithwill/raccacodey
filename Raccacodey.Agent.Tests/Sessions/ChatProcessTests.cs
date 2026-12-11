@@ -235,6 +235,36 @@ public class ChatProcessTests
         Assert.That(await SendAsync("three"), Is.EqualTo(StoppedNote + "three"), "It still counts as running before");
     }
 
+    [Test]
+    public async Task MessageDuringARestart_HasNoNote()
+    {
+        await StartWebAsync(Wait);
+        var sending = SendDuringRestart("two");
+
+        Assert.That(await _chats.Processes.RestartAsync(Web), Is.Null);
+
+        Assert.That(await sending, Is.EqualTo("two"));
+        Assert.That(Web.Status.State, Is.EqualTo(ProcessState.Running));
+        Assert.That(await SendAsync("three"), Is.EqualTo("three"));
+    }
+
+    [Test]
+    public async Task RestartThatFails_IsInTheNoteOfTheNextMessage()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_work.Path, "sub")).FullName;
+        AllowEverything();
+        ScriptCall("start_process", new { name = "web", command = Wait, prefixes = Array.Empty<string>(), working_directory = "sub" });
+        await _chat.SendAsync("one");
+        var sending = SendDuringRestart("two", () => Directory.Delete(folder));
+
+        Assert.That(await _chats.Processes.RestartAsync(Web), Does.StartWith("The command couldn't be started: "));
+
+        Assert.That(await sending, Is.EqualTo("two"));
+        Assert.That(Web.Status.WasStopped, Is.True);
+        Assert.That(await SendAsync("three"), Is.EqualTo(StoppedNote + "three"));
+        Assert.That(await SendAsync("four"), Is.EqualTo("four"));
+    }
+
     /// <summary>The app wasn't closed, although the process isn't in the list any more.</summary>
     [Test]
     public async Task ProcessThatWasReplaced_IsInANoteWithItsOwnEnd()
@@ -507,6 +537,22 @@ public class ChatProcessTests
         _chats.Llm.EnqueueText("ok");
         await (chat ?? _chat).SendAsync(message);
         return LastMessage();
+    }
+
+    /// <summary>Sends a message between the stop and the start of the next restart, which waits for that. Returns
+    /// the message as the model got it.</summary>
+    private Task<string> SendDuringRestart(string message, Action? afterSending = null)
+    {
+        var sent = new TaskCompletionSource<string>();
+        var isSending = 0;
+        // Raised by the stop, before the start. The command has no output that would raise it too.
+        _chats.Processes.Changed += () =>
+        {
+            if (Interlocked.Exchange(ref isSending, 1) != 0) return;
+            sent.SetResult(SendAsync(message).GetAwaiter().GetResult());
+            afterSending?.Invoke();
+        };
+        return sent.Task;
     }
 
     private string LastMessage() => _chats.Llm.Requests[^1].Messages[^1].Content;

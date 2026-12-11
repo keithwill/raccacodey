@@ -48,7 +48,11 @@ public sealed class BackgroundProcess
 
     // Held while stopping and restarting, so that a process that is stopped during a restart doesn't go on.
     private readonly SemaphoreSlim _changing = new(1, 1);
-    private volatile ProcessRun _run;
+
+    // Guards the fields below it, so that no status is read between a run and the one that takes its place.
+    private readonly Lock _gate = new();
+    private ProcessRun _run;
+    private bool _isRestarting;
 
     private BackgroundProcess(
         string name, string command, string workingDirectory, Shell shell, AppPaths paths, Action reportChange)
@@ -91,13 +95,23 @@ public sealed class BackgroundProcess
     public Shell Shell { get; }
 
     /// <summary>When it was started the last time.</summary>
-    public DateTimeOffset Started => _run.Started;
+    public DateTimeOffset Started => Run.Started;
 
-    public ProcessStatus Status => _run.Status;
+    /// <summary>During a restart it is running all the time, or a chat would be told that it was
+    /// stopped.</summary>
+    public ProcessStatus Status
+    {
+        get { lock (_gate) return _isRestarting ? new ProcessStatus(ProcessState.Running) : _run.Status; }
+    }
+
+    private ProcessRun Run
+    {
+        get { lock (_gate) return _run; }
+    }
 
     /// <summary>The end of the output since the last start.</summary>
     /// <param name="maxLength">In characters, and at most 100,000.</param>
-    public OutputSnapshot ReadOutput(int maxLength = ProcessOutput.MaxLength) => _run.ReadOutput(maxLength);
+    public OutputSnapshot ReadOutput(int maxLength = ProcessOutput.MaxLength) => Run.ReadOutput(maxLength);
 
     /// <summary>Throws <see cref="Win32Exception"/> if the shell can't be started.</summary>
     /// <param name="reportChange">Is called on any thread when there is more output or another status, the
@@ -112,7 +126,7 @@ public sealed class BackgroundProcess
     {
         try
         {
-            await _run.ShellEnded.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+            await Run.ShellEnded.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -125,7 +139,7 @@ public sealed class BackgroundProcess
         await _changing.WaitAsync().ConfigureAwait(false);
         try
         {
-            return await _run.StopAsync().ConfigureAwait(false);
+            return await Run.StopAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -138,16 +152,24 @@ public sealed class BackgroundProcess
     internal async Task RestartAsync()
     {
         await _changing.WaitAsync().ConfigureAwait(false);
+        ProcessRun? next = null;
         try
         {
-            await _run.StopAsync().ConfigureAwait(false);
-            _run = StartRun();
+            lock (_gate) _isRestarting = true;
+            await Run.StopAsync().ConfigureAwait(false);
+            next = StartRun();
         }
         finally
         {
+            lock (_gate)
+            {
+                _run = next ?? _run;
+                _isRestarting = false;
+            }
             _changing.Release();
+            // Also after a failure, because only now the status says that it has ended.
+            _reportChange();
         }
-        _reportChange();
     }
 
     private ProcessRun StartRun() => ProcessRun.Start(

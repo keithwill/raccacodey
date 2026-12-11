@@ -52,6 +52,11 @@
             }
             else if (_command is not null)
             {
+                @if (_process is not null)
+                {
+                    <div class="label">Name</div>
+                    <pre>@_process</pre>
+                }
                 <div class="label">Command</div>
                 <CommandTextView Command="@_command" />
                 @if (_directory is not null)
@@ -91,6 +96,8 @@
     private string _summary = "";
     private string _arguments = "";
     private string? _command;
+    // The name of the background process that the command is started as.
+    private string? _process;
     private string? _directory;
     private ElementReference _output;
     private FileChangeArgs? _change;
@@ -120,6 +127,9 @@
             "edit_file" => "Edit",
             "delete_file" => "Delete",
             "run_command" => "Run",
+            "start_process" => "Start",
+            "get_process_output" => "Process output",
+            "stop_process" => "Stop process",
             var other => other,
         };
 
@@ -131,11 +141,16 @@
             _arguments = JsonSerializer.Serialize(document.RootElement, Indented);
             if (document.RootElement.ValueKind != JsonValueKind.Object) return;
 
-            if (Item.ToolName == "run_command")
+            if (Item.ToolName is "run_command" or "start_process")
             {
                 _command = GetText(document.RootElement, "command");
                 _directory = GetText(document.RootElement, "working_directory");
                 _summary = CommandText.Show(_command ?? "").ReplaceLineEndings(" ");
+                if (Item.ToolName == "start_process" && GetText(document.RootElement, "name") is { } name)
+                {
+                    _process = CommandText.Show(name);
+                    _summary = $"{_process}: {_summary}";
+                }
             }
             else
             {
@@ -196,7 +211,8 @@
     private static string Summarize(JsonElement arguments)
     {
         var pattern = GetText(arguments, "pattern");
-        var path = GetText(arguments, "path");
+        // A background process has a name and not a path.
+        var path = GetText(arguments, "path") ?? GetText(arguments, "name");
         var summary = pattern is null || path is null ? pattern ?? path ?? "" : $"{pattern} in {path}";
         return summary.ReplaceLineEndings(" ");
     }

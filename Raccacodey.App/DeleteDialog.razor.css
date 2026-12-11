@@ -1,3 +1,16 @@
 .question {
     overflow-wrap: anywhere;
 }
+
+.processes {
+    margin-top: 1rem;
+}
+
+ul {
+    max-height: 30vh;
+    margin-top: 0.25rem;
+    padding-left: 1.25rem;
+    overflow-y: auto;
+    list-style: disc;
+    overflow-wrap: anywhere;
+}

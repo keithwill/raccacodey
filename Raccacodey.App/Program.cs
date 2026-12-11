@@ -50,6 +50,9 @@ internal static class Program
             builder.Services.AddSingleton<ITool, EditFileTool>();
             builder.Services.AddSingleton<ITool, DeleteFileTool>();
             builder.Services.AddSingleton<ITool, RunCommandTool>();
+            builder.Services.AddSingleton<ITool, StartProcessTool>();
+            builder.Services.AddSingleton<ITool, GetProcessOutputTool>();
+            builder.Services.AddSingleton<ITool, StopProcessTool>();
             builder.Services.AddSingleton<ToolSet>();
             builder.Services.AddSingleton<ShellResolver>();
             builder.Services.AddSingleton<ProcessManager>();
@@ -57,9 +60,13 @@ internal static class Program
             builder.Services.AddSingleton<ChatManager>();
             builder.Services.AddSingleton(new FolderDialog(() => mainWindow!));
 
-            // The window has closed by now. Waiting on this thread is safe, because chats don't need it.
+            // The window has closed by now. Waiting on this thread is safe, because neither chats nor processes
+            // need it. The chats come first, because they use the processes.
             builder.ConfigureBeforeDispose(app =>
-                app.Services.GetRequiredService<ChatManager>().StopAllAsync().GetAwaiter().GetResult());
+            {
+                app.Services.GetRequiredService<ChatManager>().StopAllAsync().GetAwaiter().GetResult();
+                app.Services.GetRequiredService<ProcessManager>().StopAllAsync().GetAwaiter().GetResult();
+            });
         }
         else
         {

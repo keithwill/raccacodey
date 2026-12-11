@@ -19,16 +19,22 @@
 else
 {
     <div class="screen">
-        <Sidebar Chat="_chat" ChatChanged="ShowChat" />
+        <Sidebar @ref="_sidebar" Chat="_chat" ChatChanged="ShowChat"
+                 ShowsProcesses="_page == Page.Processes" OnProcesses="() => _page = Page.Processes" />
         <main>
-            @* The chat stays rendered under the settings, so that text typed in the composer isn't lost.
+            @* The chat stays rendered under a page, so that text typed in the composer isn't lost.
                While it is inert, neither the keyboard nor a screen reader gets to it. *@
-            <div class="chat-area" inert="@_showsSettings">
-                <ChatView @key="_chat.Id" @ref="_chatView" Chat="_chat" OnSettings="() => _showsSettings = true" />
+            <div class="chat-area" inert="@(_page is not null)">
+                <ChatView @key="_chat.Id" @ref="_chatView" Chat="_chat" OnSettings="() => _page = Page.Settings" />
             </div>
-            @if (_showsSettings)
+            @switch (_page)
             {
-                <SettingsPage OnClose="CloseSettings" />
+                case Page.Settings:
+                    <SettingsPage OnClose="ClosePage" />
+                    break;
+                case Page.Processes:
+                    <ProcessesPage OnClose="ClosePage" />
+                    break;
             }
         </main>
     </div>
@@ -38,8 +44,13 @@ else
     // The chat on screen. The others go on without being shown.
     private LiveChat _chat = null!;
     private ChatView? _chatView;
-    private bool _showsSettings;
-    private bool _focusSettingsButton;
+    private Sidebar? _sidebar;
+
+    // Shown in place of the chat, if any.
+    private Page? _page;
+
+    // The page that has just been closed. The button that opens it gets the focus.
+    private Page? _closedPage;
 
     protected override void OnInitialized() => _chat = Chats.Create();
 
@@ -49,23 +60,28 @@ else
         if (firstRender) await JS.InvokeVoidAsync("raccacodeyMenu.removePageMenu");
 #endif
         // Only now, because an inert button can't have the focus.
-        if (_focusSettingsButton && _chatView is not null)
-        {
-            _focusSettingsButton = false;
-            await _chatView.FocusSettingsButtonAsync();
-        }
+        if (_closedPage is not { } closed) return;
+        _closedPage = null;
+        if (closed == Page.Settings && _chatView is not null) await _chatView.FocusSettingsButtonAsync();
+        else if (closed == Page.Processes && _sidebar is not null) await _sidebar.FocusProcessesButtonAsync();
     }
 
     // Also raised for the chat that is already on screen.
     private void ShowChat(LiveChat chat)
     {
         _chat = chat;
-        _showsSettings = false;
+        _page = null;
     }
 
-    private void CloseSettings()
+    private void ClosePage()
     {
-        _showsSettings = false;
-        _focusSettingsButton = true;
+        _closedPage = _page;
+        _page = null;
+    }
+
+    private enum Page
+    {
+        Settings,
+        Processes,
     }
 }

@@ -3,6 +3,16 @@
 <MudDialog DefaultFocus="DefaultFocus.FirstChild">
     <DialogContent>
         <div class="question">“@Title” will be deleted@(HasScratchFiles ? ", and so will the files in its scratch folder" : null). This can't be undone.</div>
+        @if (Processes.Count > 0)
+        {
+            <div class="processes">These background processes run in it and will be stopped:</div>
+            <ul>
+                @foreach (var process in Processes)
+                {
+                    <li>@CommandText.Show(process)</li>
+                }
+            </ul>
+        }
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
@@ -18,4 +28,7 @@
 
     /// <summary>Whether files that the model made for this chat are deleted with it.</summary>
     [Parameter, EditorRequired] public bool HasScratchFiles { get; set; }
+
+    /// <summary>The names of the background processes that run in that folder.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Processes { get; set; } = [];
 }
