@@ -1,6 +1,6 @@
-/* The same dark background as MudBlazor's dark theme, so the window isn't white while it loads. */
+/* The background of AppTheme, so the window isn't white while it loads. */
 html, body {
-    background: #32333d;
+    background: #26272b;
     overscroll-behavior: none;
 }
 
