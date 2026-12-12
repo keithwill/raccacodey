@@ -220,18 +220,20 @@ public sealed class LiveChat
         get { lock (_gate) return new ChatListItem(Id, GetTitle(), _updated, _isRunning, _question is not null); }
     }
 
-    /// <summary>Sends a message. Does nothing if it is blank, or while the chat is running. The task
-    /// ends with the turn and never fails: <see cref="ChatTurn.Status"/> says how it went.</summary>
-    public Task SendAsync(string text)
+    /// <summary>Sends a message, with any images. Does nothing if the text is blank and there are no images, or while
+    /// the chat is running. The task ends with the turn and never fails: <see cref="ChatTurn.Status"/> says how it
+    /// went.</summary>
+    public Task SendAsync(string text, IReadOnlyList<ChatImage>? images = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return string.IsNullOrWhiteSpace(text) ? Task.CompletedTask : Start(text);
+        ChatImage[]? sent = images is { Count: > 0 } ? [.. images] : null;
+        return string.IsNullOrWhiteSpace(text) && sent is null ? Task.CompletedTask : Start(text, sent);
     }
 
     /// <summary>Carries on with the last turn without a new message, after the round trip limit or an
     /// error. Does nothing unless <see cref="CanContinue"/>. The task is like that of
     /// <see cref="SendAsync"/>.</summary>
-    public Task ContinueAsync() => Start(message: null);
+    public Task ContinueAsync() => Start(message: null, images: null);
 
     /// <summary>Sends a message while a subagent works, which pauses it. The main model answers in the same turn, and
     /// then the subagent goes on. Returns false, and does nothing, if the text is blank or no subagent is working, which
@@ -433,7 +435,7 @@ public sealed class LiveChat
         lock (_gate) _isClosed = false;
     }
 
-    private Task Start(string? message)
+    private Task Start(string? message, IReadOnlyList<ChatImage>? images)
     {
         // The whole run uses this one, also if the setting changes.
         var shell = _dependencies.Shells.Resolve(_dependencies.GetSettings().Shell);
@@ -449,7 +451,7 @@ public sealed class LiveChat
                 if (_shell != shell.Kind) AddNote($"Commands now run in {shell.Name}.");
                 _shell = shell.Kind;
                 AddProcessNotes();
-                turn = new ChatTurn(message);
+                turn = new ChatTurn(message, images);
                 _turns.Add(turn);
                 message = TakeNotes() + message;
             }
@@ -468,15 +470,16 @@ public sealed class LiveChat
             // prompt as well.
             string[] addedFolders = [.. _addedFolders];
             // A search may never yield, which would freeze the window on the UI's thread.
-            run = _run = Task.Run(() => RunAsync(turn, message, addedFolders, shell, token), CancellationToken.None);
+            run = _run = Task.Run(
+                () => RunAsync(turn, message, images, addedFolders, shell, token), CancellationToken.None);
         }
         RaiseListItemChanged();
         return run;
     }
 
     private async Task RunAsync(
-        ChatTurn turn, string? message, IReadOnlyList<string> addedFolders, Shell shell,
-        CancellationToken cancellationToken)
+        ChatTurn turn, string? message, IReadOnlyList<ChatImage>? images, IReadOnlyList<string> addedFolders,
+        Shell shell, CancellationToken cancellationToken)
     {
         ToolContext? context = null;
         TurnCompletionReason? completion = null;
@@ -489,7 +492,7 @@ public sealed class LiveChat
 
             // Added here and not by the loop, so that the message is in the history, and can be
             // continued, also when the rest of this can't get as far as having a loop.
-            if (message is not null) _session.AppendUser(message);
+            if (message is not null) _session.AppendUser(message, images);
             UpdateContextTokens();
             SaveMessages();
             Changed?.Invoke();
@@ -1313,6 +1316,8 @@ public sealed class LiveChat
         if (_turns.Count == 0) return "New chat";
 
         var line = _turns[0].UserMessage.Trim().Split('\n', '\r')[0].TrimEnd();
+        // A message can be only images.
+        if (line.Length == 0) return "New chat";
         if (line.Length <= MaxTitleLength) return line;
 
         // Not between the two halves of an emoji.

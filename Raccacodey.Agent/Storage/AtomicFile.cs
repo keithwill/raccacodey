@@ -15,4 +15,14 @@ internal static class AtomicFile
         File.WriteAllText(temporary, content);
         File.Move(temporary, path, overwrite: true);
     }
+
+    /// <summary>Like <see cref="WriteAllText"/>, for bytes.</summary>
+    public static void WriteAllBytes(string path, byte[] content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+
+        var temporary = path + ".tmp";
+        File.WriteAllBytes(temporary, content);
+        File.Move(temporary, path, overwrite: true);
+    }
 }

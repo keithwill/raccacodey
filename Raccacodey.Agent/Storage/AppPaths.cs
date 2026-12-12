@@ -48,6 +48,9 @@ public sealed class AppPaths
     /// folder, because the chat's tools can write there.</summary>
     public string BackupsFolder(Guid id) => Path.Combine(SessionFolder(id), "backups");
 
+    /// <summary>The images the user sent in a chat, which <c>chat.json</c> names.</summary>
+    public string ImagesFolder(Guid id) => Path.Combine(SessionFolder(id), "images");
+
     /// <summary>
     /// Uses the folder named by <see cref="DataFolderVariable"/>, or the user's local app data
     /// folder when it is missing or blank.

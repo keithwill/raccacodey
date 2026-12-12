@@ -39,18 +39,27 @@ internal sealed record SavedProcess(Guid Id, string Name);
 
 /// <summary>What <c>chat.json</c> holds. Both lists are needed, because neither can be made from the
 /// other: the messages have no reasoning or errors, and the turns don't have the text exactly as the
-/// model got it.</summary>
+/// model got it. Images are files beside it, which <see cref="ChatStore"/> reads and writes, and the file only names
+/// them, as a <see cref="SavedImage"/>.</summary>
 internal sealed record SavedChat(
     int SchemaVersion,
     IReadOnlyList<ChatMessage> Messages,
     IReadOnlyList<SavedTurn> Turns);
 
+/// <summary>How <c>chat.json</c> names an image.</summary>
+/// <param name="File">The name of its file in the chat's images folder.</param>
+internal sealed record SavedImage(string MimeType, string File);
+
+/// <param name="Images">Those the user sent with the message. Null when there are none.</param>
+/// <param name="MissingImages">How many images of the message weren't there when the chat was read.</param>
 internal sealed record SavedTurn(
     string UserMessage,
     TurnStatus Status,
     IReadOnlyList<SavedTurnItem> Items,
     string? Error = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsUndone = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsUndone = false,
+    IReadOnlyList<ChatImage>? Images = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int MissingImages = 0)
 {
     /// <summary>The error of a turn that was still running when it was last saved.</summary>
     public const string InterruptedError = "Interrupted: the app closed before this finished.";
@@ -64,11 +73,11 @@ internal sealed record SavedTurn(
                 .Where(item => item is not (AssistantTextItem { IsComplete: false } or SummaryItem { IsComplete: false }))
                 .Select(SavedTurnItem.From),
         ],
-        turn.Error, turn.IsUndone);
+        turn.Error, turn.IsUndone, turn.Images.Count > 0 ? turn.Images : null, turn.MissingImages);
 
     public ChatTurn ToTurn()
     {
-        var turn = new ChatTurn(UserMessage) { IsUndone = IsUndone };
+        var turn = new ChatTurn(UserMessage, Images) { IsUndone = IsUndone, MissingImages = MissingImages };
         foreach (var item in Items) turn.AddItem(item.ToItem());
         turn.CompleteText();
 

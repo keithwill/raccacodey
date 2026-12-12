@@ -1,6 +1,7 @@
 using System.Text;
 using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Files;
+using Raccacodey.Agent.Llm;
 
 namespace Raccacodey.Agent.Sessions;
 
@@ -17,9 +18,21 @@ public sealed class ChatTurn
     private int _replyStart;
 
     /// <summary>A turn that is about to run.</summary>
-    internal ChatTurn(string userMessage) => UserMessage = userMessage;
+    internal ChatTurn(string userMessage, IReadOnlyList<ChatImage>? images = null)
+    {
+        UserMessage = userMessage;
+        Images = images ?? [];
+    }
 
     public string UserMessage { get; }
+
+    /// <summary>The images the user sent with the message, the same objects that the model's history has. Empty when
+    /// there are none.</summary>
+    public IReadOnlyList<ChatImage> Images { get; }
+
+    /// <summary>How many images of the message weren't there when the chat was read, and so aren't in
+    /// <see cref="Images"/>.</summary>
+    public int MissingImages { get; internal init; }
 
     /// <summary>A snapshot, so that it can be enumerated while the turn runs.</summary>
     public IReadOnlyList<ChatTurnItem> Items
