@@ -1,8 +1,68 @@
+@inject IDialogService Dialogs
+
 <div class="user-message copyable">
-    <div class="user-text">@Text</div>
-    <CopyButton Text="@Text" />
+    @if (_urls.Count > 0 || MissingImages > 0)
+    {
+        <div class="images">
+            @foreach (var url in _urls)
+            {
+                <button type="button" class="image" title="Show full size" aria-label="Show image full size"
+                        @onclick="() => ShowAsync(url)">
+                    <img src="@url" alt="Image" />
+                </button>
+            }
+            @for (var i = 0; i < MissingImages; i++)
+            {
+                <div class="image missing">Image missing</div>
+            }
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Text))
+    {
+        <div class="user-text">@Text</div>
+        <CopyButton Text="@Text" />
+    }
 </div>
 
 @code {
+    private IReadOnlyList<ChatImage>? _images;
+    private IReadOnlyList<string> _urls = [];
+    private (string Text, IReadOnlyList<ChatImage> Images, int MissingImages)? _rendered;
+
     [Parameter, EditorRequired] public string Text { get; set; } = "";
+
+    /// <summary>The images sent with the message, shown before the text.</summary>
+    [Parameter] public IReadOnlyList<ChatImage> Images { get; set; } = [];
+
+    /// <summary>How many images the saved chat names whose files couldn't be read.</summary>
+    [Parameter] public int MissingImages { get; set; }
+
+    // A saved image has no blob: URL in the page, so it is shown by a data: URI. That is as large as the image, so it
+    // is made once, and the same string each render leaves the page alone.
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(Images, _images)) return;
+        _images = Images;
+        _urls = [.. Images.Select(image => $"data:{image.MimeType};base64,{image.Base64Data}")];
+    }
+
+    // The turn around it renders many times a second while a reply arrives, and the message doesn't change.
+    protected override bool ShouldRender()
+    {
+        var current = (Text, Images, MissingImages);
+        if (_rendered is { } rendered && rendered.Text == current.Text && ReferenceEquals(rendered.Images, current.Images)
+            && rendered.MissingImages == current.MissingImages) return false;
+        _rendered = current;
+        return true;
+    }
+
+    private async Task ShowAsync(string url)
+    {
+        var parameters = new DialogParameters<ImageDialog> { { dialog => dialog.Url, url } };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.False, NoHeader = true, CloseOnEscapeKey = true, BackdropClick = true,
+        };
+        await Dialogs.ShowAsync<ImageDialog>("Image", parameters, options);
+    }
 }

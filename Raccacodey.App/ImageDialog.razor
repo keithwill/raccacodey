@@ -1,0 +1,16 @@
+@* An image from a message at full size, or as large as fits in the window. *@
+<MudDialog DefaultFocus="DefaultFocus.LastChild">
+    <DialogContent>
+        <img src="@Url" alt="Image" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Close()">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+
+    /// <summary>The image's data: URI.</summary>
+    [Parameter, EditorRequired] public string Url { get; set; } = "";
+}

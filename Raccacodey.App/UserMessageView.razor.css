@@ -12,3 +12,47 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+
+.images {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+/* Space between the images and the text, when there is text. */
+.images:not(:last-child) {
+    margin-bottom: 0.5rem;
+}
+
+.image {
+    display: block;
+    height: 96px;
+    padding: 0;
+    border: 1px solid var(--mud-palette-divider);
+    border-radius: 8px;
+    overflow: hidden;
+    background: none;
+}
+
+button.image {
+    cursor: zoom-in;
+}
+
+.image img {
+    display: block;
+    height: 100%;
+    max-width: 16rem;
+    object-fit: cover;
+}
+
+.image.missing {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 96px;
+    background: var(--mud-palette-action-disabled-background);
+    color: var(--mud-palette-text-secondary);
+    font-size: 0.75rem;
+    text-align: center;
+}
