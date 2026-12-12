@@ -103,7 +103,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Integration tests in `Sessions/`: an image is written once and named in `chat.json`, which has no base64; the same image twice is one file; a chat with images reads back equal; a missing file loads the chat without the image and counts it; deleting the chat deletes the images. Run triggers 3 and 4.
   - Done when the tests pass, and a `chat.json` written by the tests has no base64.
 
-- [ ] **2. Pasting and dropping into the message box**
+- [x] **2. Pasting and dropping into the message box** (94ca434)
   - Add the paste and drop in `chat.js`, and the pending thumbnails with remove buttons, the refusals and the subagent's line in `ChatComposer`, and send the images.
   - Add a reply to the fake server, `images`, that says how many images the last user message has and their types, and list it in the comment at its top.
   - Done when, in the app: a pasted screenshot shows as a thumbnail and can be removed; a 4K one is added as it is; a pasted text still pastes as text; dropping a PNG and a JPEG adds both, and a `.txt` is refused; a ninth image and a file over 40 MB are refused; "images" with two images gets "2 images: image/png, image/jpeg" back; an image alone, with no text, is sent; while the fake server's `delegate wait` runs, a message pauses the subagent and the images stay. A 15 MB image is added without a noticeable wait.

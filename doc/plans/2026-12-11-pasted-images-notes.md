@@ -7,3 +7,11 @@
 - A message of only images made the chat's title blank, so `LiveChat.GetTitle` now falls back to "New chat" when the first line is empty.
 - `SendAsync` can't be unit tested, because a `LiveChat` writes its folder; its tests are integration tests in `Sessions/ChatImagesTests.cs`. `Interrupt` wasn't touched, and the existing subagent tests (trigger 3) cover it.
 - `AtomicFile.WriteAllBytes` is new. A file name in `chat.json` that isn't a plain name in the images folder is treated as missing.
+
+## Step 2
+
+- The thumbnails in the box use `blob:` URLs that `chat.js` makes, not `data:` URIs: a `data:` URI went back to the page in a render as large as the image, and a 15 MB image took 0.9 s to add, against 0.3 s now. `ChatComposer` revokes them on remove, send and dispose. Step 3 has no blob for saved images, so it needs `data:` URIs, made once per image and not on every render.
+- The limits are unchanged: 8 images, and 40 MB as 40 × 1024 × 1024 bytes, checked in `chat.js` before a file is read and again in `ChatComposer.AddImage`. They live as constants in `ChatComposer` and are passed to `initComposer`.
+- Any paste with files is taken, so non-image files on the clipboard are refused rather than pasted as text. The subagent's line shows whenever there are images while a subagent works, not only after a send.
+- The fake server needed `MaxRequestBodySize = null`, or Kestrel's 30 MB default refused a 4K screenshot. Its token count is the request's length / 4, base64 included, so the box shows millions of tokens after an image there; real servers count images their own way.
+- An image-only message shows as an empty bubble until step 3.
