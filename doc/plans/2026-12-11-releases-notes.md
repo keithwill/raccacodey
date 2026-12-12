@@ -14,3 +14,10 @@ What each step of the [plan](2026-12-11-releases.md) learned that later steps ne
 - **Surprises**: the `[linux]` directive must be the first argument (`vpk [linux] --skip-updates pack`); after `--skip-updates` it is ignored and vpk packs for Windows and rejects the `.png` icon. `Setup.exe`, the zip and the AppImage are overwritten by each pack, so `Releases` only has 0.1.1's. 0.1.0's own are in `artifacts/releases-0.1.0-only`, packed by the same script on its own, for step 3 to install.
 - **Install**: Setup shows only a splash, installs to `%LOCALAPPDATA%\Raccacodey.App` (`current\`, `packages\`, `Update.exe`, a `Raccacodey.exe` stub), and starts the app at once, which inherits Setup's environment, so set `RACCACODEY_DATA_DIR` before running it. It makes a Start menu entry *and a desktop shortcut* named Raccacodey (vpk's default `--shortcuts Desktop,StartMenuRoot`), with the exe's raccoon icon. The uninstall key is `HKCU\...\Uninstall\Raccacodey.App`, with `"...\Update.exe" --uninstall`, which ran from a shell without any prompt and removed the folder, both shortcuts and the key, leaving `%LOCALAPPDATA%\Raccacodey` untouched.
 - **Not run**: `-Upload` (download and upload), and the AppImage. `vpk` packed the AppImage on Windows without extra tools.
+
+## Step 3: Checking for updates in the settings
+
+- **An empty folder**: Velopack 1.2.161 treats an empty or missing update folder as having no releases, so it shows "This is the newest version." and no error. The user accepted this. Errors were checked with an unreachable source (`http://127.0.0.1:9/`) and a broken `releases.win.json` instead.
+- **The restart's environment**: Velopack's restart passes the old process's environment on to the new version, so `RACCACODEY_DATA_DIR` and `RACCACODEY_UPDATE_SOURCE` carry over.
+- **GitHub with no releases**: `GithubSource` may likewise say "newest" rather than give an error before the first release exists. This wasn't tried.
+- **The script's output**: piping `release.ps1`'s output through `Select-Object` from Bash raises a harmless `out-lineoutput` error, so redirect it to a file instead.
