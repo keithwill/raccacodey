@@ -22,3 +22,10 @@
 - The full-size view is `ImageDialog`, with no header, closed by Escape, a click outside or its Close button. The image is shown at its own size, scaled down to fit in the window.
 - A message of only images has no text and no copy button. Interruptions (`UserMessageItem`) are still text only.
 - The fake server counts base64 in its tokens, so a chat with images reports far more tokens than its context there; after a restart the app's own estimate (1000 characters per image) shows instead.
+
+## Step 4
+
+- The vision field is `"modalities": { "vision": bool, "video": bool, "audio": bool }` at the top level of `/props`, beside `default_generation_settings`, as `get_res_props` in llama.cpp's `tools/server/server-context.cpp` (master, 2026-12-11) writes it. Anything else, or no `/props`, is "doesn't say" and gives no warning.
+- `ChatManager` keeps only true and false answers, by server and model (not the entered context size), so a server that didn't answer is asked again. A false answer stays until the app restarts, even if the server is restarted with an `mmproj`; sending still works.
+- "Try again without images" only shows for a failed turn (not after the round trip limit). It takes the images out of the turn and its message in `chat.json`, but their files stay in the `images` folder until the chat is deleted.
+- The fake server's `--no-vision` says `vision: false` in `/props` and refuses any request with images with status 400; without it `/props` says `vision: true`. For step 5: the warning's text is "This model can't take images, as far as the server says."

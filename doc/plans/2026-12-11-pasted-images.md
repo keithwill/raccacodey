@@ -112,7 +112,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Show `Images` and `MissingImages` in `UserMessageView`, and the dialog at full size.
   - Done when, in the app: the sent images show in the message, a click shows one full size, and after closing and starting the app again the chat shows them the same. With an image file of a saved chat deleted, the chat loads with "Image missing" in its place. The copy button copies only the text.
 
-- [ ] **4. Models that can't take images**
+- [x] **4. Models that can't take images** (f0b2b3f)
   - Check the name of `/props`' vision field against llama.cpp, and write it in the notes.
   - Add `ServerProbe.GetVisionAsync`, `CheckImagesAsync` and its warning, and "Try again without images" with `ContinueWithoutImagesAsync`.
   - Give the fake server a way to say it has no vision in `/props` and to refuse a request with images with status 400, as the step finds simplest, and list it in its comment.
