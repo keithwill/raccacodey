@@ -43,7 +43,7 @@ their project is named. Don't run them by default. The triggers are:
 | `Sessions/`, `Subagents/`, `CommandApprover` or `CommandQuestion` | 3 | 40 s |
 | `Files/`, `Storage/`, `Tools/` or `SystemPrompt` | 4 | 20 s |
 | `ServerProbe` | 5 | 5 s |
-| A version is about to be published | all, without a filter | 5 min |
+| Before a version tag is pushed | all, without a filter | 5 min |
 
 ```sh
 # 1
@@ -60,7 +60,7 @@ dotnet test Raccacodey.Agent.IntegrationTests --filter "FullyQualifiedName~Serve
 
 The splitter decides which commands run without asking, and only its integration tests
 compare it with real shells, so never skip those. `ProgramWithAWindow` opens windows on the
-desktop, so number 2 leaves it out. It runs before publishing.
+desktop, so number 2 leaves it out. It runs before a version tag is pushed.
 
 ## Data folder
 
@@ -89,4 +89,16 @@ isn't part of the solution, so `dotnet build` doesn't check it.
 
 ```sh
 dotnet run tools/fake-server.cs
+```
+
+## Releasing
+
+Pushing a tag such as `v0.2.0` runs `.github/workflows/release.yml`, which publishes a
+GitHub release, so only push one when asked. The workflow builds, runs the unit tests and
+then `tools/release.ps1`, which publishes, packs with Velopack and uploads. Run the script
+without `-Upload` to pack locally into `Releases`, which is ignored. Like the fake server,
+it isn't part of the build. The README's "Releasing" section has the details.
+
+```powershell
+./tools/release.ps1 -Version 0.1.0
 ```

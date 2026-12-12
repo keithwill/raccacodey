@@ -37,6 +37,39 @@ The folders of a chat limit where the model can write with its file tools, not w
 commands can change or what it can read. It can read any file your account can read,
 without asking, and what it reads is sent to the server.
 
+## Install
+
+**On Windows**, download `Raccacodey.App-win-Setup.exe` from the
+[latest release](https://github.com/keithwill/raccacodey/releases/latest) and run it. It
+doesn't ask anything. It installs to `%LOCALAPPDATA%\Raccacodey.App`, adds Raccacodey to the
+Start menu and the desktop, and starts the app.
+
+The installer isn't signed, so Windows SmartScreen may say that it protected your PC. Click
+**More info**, then **Run anyway**.
+
+The release also has `Raccacodey.App-win-Portable.zip`, to unzip and run without installing.
+It hasn't been tried.
+
+**On Linux**, which is untested, download `Raccacodey.App.AppImage`, make it executable and
+run it:
+
+```sh
+chmod +x Raccacodey.App.AppImage
+./Raccacodey.App.AppImage
+```
+
+**To update**, open the [settings](#settings) and use **Check for updates** under Updates. If
+there is a newer version, **Update and restart** downloads it, closes the app and starts the
+new version. If a chat or a background process is running, it asks first, because they are
+stopped. Nothing is checked or updated without you. Prereleases, whose version has a suffix
+such as `0.2.0-beta.1`, aren't offered. Download them from the
+[releases](https://github.com/keithwill/raccacodey/releases) instead.
+
+**To uninstall** on Windows, use Installed apps in Windows' settings. It removes
+`%LOCALAPPDATA%\Raccacodey.App` and the shortcuts. Your chats and settings are in
+`%LOCALAPPDATA%\Raccacodey`, which stays, so a later install finds them. Delete that folder
+too to remove them. On Linux, delete the AppImage. The chats are in `~/.local/share/Raccacodey`.
+
 ## Writing files
 
 The model can change files without asking in the folders of the chat, and in the chat's
@@ -238,6 +271,8 @@ The gear opens the settings in place of the chat:
   change it. This is for a model that goes in circles. After the pause, you can let it go on.
   The model needs another request each time it has used tools, and each subagent has a count
   of its own. A change is saved when you leave the field or press Enter, and counts at once.
+- **Updates**: the version, and in an installed copy a button that checks for a newer one.
+  See [Install](#install).
 
 The server and the system prompt have a Save button. Closing the page without it drops what
 you typed there.
@@ -249,8 +284,8 @@ you typed there.
   the app is set up to install it, but that hasn't been tested.
 - An OpenAI-compatible server, such as llama.cpp's, with a model that can use tools.
 
-**Linux and macOS are untested.** The app can be published for both, but has never been
-run on either. Linux needs WebKitGTK 4.1. On both, stopping a command or a background process
+**Linux and macOS are untested.** Releases have an AppImage for Linux, and the app can be
+published for macOS, but it has never been run on either. Linux needs WebKitGTK 4.1. On both, stopping a command or a background process
 can miss some of what it started, and a crash of the app leaves background processes running.
 
 ## Build and publish
@@ -263,7 +298,7 @@ dotnet test
 dotnet run --project Raccacodey.App
 ```
 
-`dotnet test` only runs the fast unit tests. Before publishing a version, also run the
+`dotnet test` only runs the fast unit tests. Before releasing a version, also run the
 integration tests. They use real files, shells and processes, take about five minutes and
 open a few windows:
 
@@ -280,7 +315,39 @@ dotnet publish Raccacodey.App -c Release -r win-x64 --self-contained -o ../Racca
 
 Then start `Raccacodey.exe` in that folder. It needs the other files there, about
 100 MB in all. For the untested platforms, use `linux-x64` or `osx-arm64` in place of
-`win-x64`.
+`win-x64`. A build that isn't a release has the version `0.0.0-dev`, and can't update itself.
+
+## Releasing
+
+A version is a tag of `v` and a [SemVer 2](https://semver.org) version, such as `v0.1.0`.
+A suffix, as in `v0.2.0-beta.1`, makes a prerelease, which installed copies don't see. Any
+other tag that starts with `v` makes the release fail before anything is built.
+
+1. Run all the integration tests, as above.
+2. Push the tag:
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+The workflow in `.github/workflows/release.yml` then builds, runs the unit tests and runs
+`tools/release.ps1`. That publishes for Windows and Linux, packs both with
+[Velopack](https://velopack.io), and uploads them to the GitHub release
+`Raccacodey 0.2.0`. It also makes a delta from the previous release, so updates are small.
+
+To try a release without pushing, run the script in PowerShell 7 from the repository's root:
+
+```powershell
+./tools/release.ps1 -Version 0.1.0
+```
+
+It gets Velopack's `vpk` with `dotnet tool restore`, and leaves the installer, the zip, the
+AppImage and the packages in `Releases`, which git ignores. Each run replaces the installer,
+the zip and the AppImage. The installer starts the app with its own environment, so set
+`RACCACODEY_DATA_DIR` before running it, to leave your chats alone. To try an update, pack
+a newer version too, and set `RACCACODEY_UPDATE_SOURCE` to the `Releases` folder before
+starting the installed app. It then looks for updates there instead of on GitHub.
 
 ## The icon
 

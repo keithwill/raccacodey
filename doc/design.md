@@ -1,6 +1,6 @@
 # Raccacodey design sketch
 
-Status: draft, 2026-12-10. Steps 1 to 6 of the [build order](#build-order) are built, following the plans linked there, apart from the zip per platform, which is future work.
+Status: draft, 2026-12-10. Steps 1 to 6 of the [build order](#build-order) are built, following the plans linked there, and releases are made as [their plan](plans/2026-12-11-releases.md) describes.
 
 Raccacodey is a desktop AI agent for local models. You open it like any other app, give it the URL of an OpenAI-compatible server, and chat. It can read anything you can read, write in the folders you add, and run the commands you allow. It is mainly for coding and small games, but handles general requests too.
 
@@ -301,7 +301,7 @@ Each step ends with something that runs.
 5. **Subagent** ([plan](plans/2026-12-11-subagent.md)). `run_subagent` and `stop_subagent`, its work on a card in the chat, messages that interrupt it, and the limit of requests as a setting.
 6. **Finish.** Summarizing and the context size field ([plan](plans/2026-12-11-summarizing.md)), and the theme, icon and first-run polish ([plan](plans/2026-12-11-finish.md)).
 
-For now, installing is publishing to a folder, as the README describes. A self-contained zip per platform is future work, as are winget, Chocolatey and the Microsoft Store.
+Installing is done with the files of a GitHub release ([plan](plans/2026-12-11-releases.md)). Pushing a version tag runs a workflow that packs them with Velopack: an installer and a portable zip for Windows, and an AppImage for Linux. An installed copy checks for a newer release when asked in its settings, and updates itself. Uninstalling leaves the data folder. macOS, code signing, winget, Chocolatey and the Microsoft Store are future work.
 
 ## Risks
 

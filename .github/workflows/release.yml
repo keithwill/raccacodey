@@ -1,0 +1,52 @@
+# Makes a GitHub release with the Windows installer and the Linux AppImage when a version
+# tag such as v0.1.0 or v0.2.0-beta.1 is pushed. A tag with a - suffix becomes a prerelease.
+# The plan is doc/plans/2026-12-11-releases.md. Run all integration tests before pushing a tag.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # Fails on a v* tag that isn't v and a SemVer 2 version, before anything is built.
+      # tools/release.ps1 checks the version with the same pattern.
+      - name: Check the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $semver = '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)' +
+              '(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?' +
+              '(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$'
+          $version = $env:TAG.Substring(1)
+          if ($version -cnotmatch $semver) {
+              throw "The tag '$env:TAG' isn't v and a SemVer 2 version, such as v0.1.0 or v0.2.0-beta.1."
+          }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build
+        run: dotnet build -c Release -warnaserror
+
+      # Only the unit tests. The integration tests are run locally before the tag is pushed.
+      - name: Test
+        run: dotnet test -c Release --no-build
+
+      - name: Publish, pack and upload
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./tools/release.ps1 -Version $env:VERSION -Upload -Token $env:GITHUB_TOKEN
