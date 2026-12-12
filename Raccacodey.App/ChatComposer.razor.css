@@ -45,3 +45,44 @@ textarea::placeholder {
     font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
 }
+
+.composer.dropping {
+    border-color: var(--mud-palette-primary);
+    background: var(--mud-palette-action-default-hover);
+}
+
+.images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.25rem 0 0.5rem;
+}
+
+.image {
+    position: relative;
+}
+
+.image img {
+    display: block;
+    height: 96px;
+    max-width: 16rem;
+    object-fit: cover;
+    border: 1px solid var(--mud-palette-divider);
+    border-radius: 8px;
+}
+
+.image ::deep .mud-icon-button {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.25rem;
+}
+
+.line {
+    flex: none;
+    width: calc(100% - 2rem);
+    max-width: 54rem;
+    margin: -0.5rem auto 0.75rem;
+    padding: 0 1rem;
+    color: var(--mud-palette-text-secondary);
+    font-size: 0.75rem;
+}

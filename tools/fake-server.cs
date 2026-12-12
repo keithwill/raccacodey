@@ -29,6 +29,8 @@
 //              makes the subagent run a command. Then an answer that quotes its result
 //   cancel     a call of stop_subagent, then an answer that quotes the result. Also looked for in the result
 //              of run_subagent that has an interrupting message, where no other word counts
+//   images     says how many images the last user message has, and their types, such as
+//              "2 images: image/png, image/jpeg"
 //   markdown   long Markdown, about 18,000 characters in 6 seconds
 //   reason     reasoning for 3 seconds, then an answer
 //   loop       105 calls of list_directory without delays, one per reply, then an answer. Reaches the
@@ -90,7 +92,12 @@ if (saveRequestsTo is not null) Directory.CreateDirectory(saveRequestsTo);
 // The arguments aren't passed on, so that nothing can change the address it listens on.
 var builder = WebApplication.CreateSlimBuilder();
 builder.Logging.ClearProviders();
-builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenLocalhost(port));
+builder.WebHost.ConfigureKestrel(kestrel =>
+{
+    kestrel.ListenLocalhost(port);
+    // Images go in the request, and the app takes up to 40 MB each.
+    kestrel.Limits.MaxRequestBodySize = null;
+});
 var app = builder.Build();
 
 app.Use(async (context, next) =>
@@ -213,6 +220,8 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
         (name, send) = ("plain", () => PlainAsync(reply, messages.Count, userText));
     else if (Has("cancel"))
         (name, send) = ("cancel", () => CallToolAsync(reply, tool: "stop_subagent", arguments: ["{}"]));
+    else if (Has("images"))
+        (name, send) = ("images", () => ImagesAsync(reply, messages.Last(m => (string?)m!["role"] == "user")));
     else if (Has("markdown"))
         (name, send) = ("markdown", () => MarkdownAsync(reply));
     else if (Has("reason"))
@@ -357,6 +366,25 @@ static async Task SummarizeAsync(Reply reply, int toolCalls, bool hasTools)
 static async Task PlainAsync(Reply reply, int messageCount, string userText)
 {
     await reply.TextAsync($"This is a plain reply. The request had {messageCount} messages, and the last one said: {userText}", 30);
+    await reply.EndAsync();
+}
+
+static async Task ImagesAsync(Reply reply, JsonNode? message)
+{
+    // Each is a part with a data: URI, which begins with the type.
+    var types = message!["content"] is JsonArray parts
+        ? parts.Where(part => (string?)part!["type"] == "image_url")
+            .Select(part => (string?)part!["image_url"]?["url"] ?? "")
+            .Select(url => url.StartsWith("data:", StringComparison.Ordinal) && url.IndexOf(';') is > 5 and var end ? url[5..end] : "?")
+            .ToList()
+        : [];
+    var text = types.Count switch
+    {
+        0 => "0 images.",
+        1 => $"1 image: {types[0]}",
+        var count => $"{count} images: {string.Join(", ", types)}",
+    };
+    await reply.TextAsync(text, 30);
     await reply.EndAsync();
 }
 

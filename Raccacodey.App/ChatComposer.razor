@@ -2,7 +2,22 @@
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
 
-<div class="composer">
+<div class="composer" @ref="_box">
+    @if (_images.Count > 0)
+    {
+        <div class="images">
+            @foreach (var image in _images)
+            {
+                <div @key="image" class="image">
+                    <img src="@image.Url" alt="Image to send" />
+                    <MudTooltip Text="Remove">
+                        <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Variant="Variant.Filled"
+                                       OnClick="() => Remove(image)" aria-label="Remove image" />
+                    </MudTooltip>
+                </div>
+            }
+        </div>
+    }
     @* The page holds the text, not this component. Otherwise a render while a reply arrives could put
        back older text over what is being typed. *@
     <textarea @ref="_textarea" @oninput="e => _isBlank = string.IsNullOrWhiteSpace((string?)e.Value)"
@@ -20,7 +35,7 @@
         {
             <MudTooltip Text="Send">
                 <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
-                               OnClick="ClickSendAsync" Disabled="_isBlank" aria-label="Send" />
+                               OnClick="ClickSendAsync" Disabled="!CanSend" aria-label="Send" />
             </MudTooltip>
         }
         @if (_isRunning)
@@ -32,14 +47,41 @@
         }
     </div>
 </div>
+@if (Line is { } line)
+{
+    <div class="line" role="status">@line</div>
+}
 
 @code {
+    /// <summary>The types of image that a message can have.</summary>
+    private static readonly string[] ImageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+    /// <summary>Only to guard against a mistake, such as dropping a huge file. Not what a model takes.</summary>
+    private const int MaxImages = 8;
+
+    /// <summary>40 MB, above an uncompressed 4K screenshot.</summary>
+    private const long MaxImageBytes = 40L * 1024 * 1024;
+
+    private readonly List<PendingImage> _images = [];
+    private ElementReference _box;
+    private string? _refusals;
     private DotNetObjectReference<ChatComposer>? _self;
     private ElementReference _textarea;
     private bool _isBlank = true;
     private bool _isRunning;
     private bool _canInterrupt;
     private bool _canSummarize;
+
+    /// <summary>An image to send, and the page's blob: URL that shows it. A data: URI would go back to the page in a
+    /// render as large as the image, which takes longer than reading it.</summary>
+    private sealed record PendingImage(ChatImage Image, string Url);
+
+    /// <summary>A subagent only takes text, so the images wait for the main model.</summary>
+    private bool CanSend => !_isBlank || (_images.Count > 0 && !_canInterrupt);
+
+    private string? Line => _refusals ?? (_images.Count > 0 && _canInterrupt
+        ? "Images go with the next message after the subagent."
+        : null);
 
     /// <summary>The parent renders this component again when the chat changes.</summary>
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
@@ -70,7 +112,8 @@
     {
         if (!firstRender) return;
         _self = DotNetObjectReference.Create(this);
-        await JS.InvokeVoidAsync("raccacodeyChat.initComposer", _textarea, _self);
+        await JS.InvokeVoidAsync("raccacodeyChat.initComposer", _textarea, _self, _box,
+            new { types = ImageTypes, maxCount = MaxImages, maxBytes = MaxImageBytes });
     }
 
     /// <summary>Called by the script, for both Enter and the button. Returns whether the text was sent
@@ -78,12 +121,56 @@
     [JSInvokable]
     public bool Send(string text)
     {
-        if (string.IsNullOrWhiteSpace(text)) return false;
-        // Only a subagent can be interrupted, and it may have ended just now.
+        // Only a subagent can be interrupted, and it may have ended just now. It takes only the text, so the images
+        // stay for the next message.
         if (Chat.IsRunning) return Chat.Interrupt(text);
+        if (string.IsNullOrWhiteSpace(text) && _images.Count == 0) return false;
+
         // Not awaited, because the task ends with the turn.
-        _ = Chat.SendAsync(text);
+        _ = Chat.SendAsync(text, [.. _images.Select(image => image.Image)]);
+        Release([.. _images]);
+        _images.Clear();
+        _refusals = null;
+        StateHasChanged();
         return true;
+    }
+
+    /// <summary>How many more images the message can have. The script asks before it reads any files.</summary>
+    [JSInvokable]
+    public int GetRoomForImages() => MaxImages - _images.Count;
+
+    /// <summary>Called by the script for each pasted or dropped image, after it has checked the type and the size.
+    /// Returns why the image wasn't added, or null when it was and the URL is the component's to let go of.</summary>
+    [JSInvokable]
+    public string? AddImage(string mimeType, string base64, string url)
+    {
+        if (!ImageTypes.Contains(mimeType)) return "That isn't a PNG, JPEG, GIF or WebP image.";
+        if (_images.Count >= MaxImages) return $"A message can have at most {MaxImages} images.";
+        // Base64 has 4 characters for every 3 bytes, and the padding at the end stands for none.
+        if (base64.Length / 4L * 3 - (base64.EndsWith("==") ? 2 : base64.EndsWith('=') ? 1 : 0) > MaxImageBytes)
+            return "An image can be at most 40 MB.";
+
+        _images.Add(new PendingImage(new ChatImage(mimeType, base64), url));
+        _refusals = null;
+        StateHasChanged();
+        return null;
+    }
+
+    /// <summary>Called by the script after the images of a paste or a drop, with what it refused. They show under the
+    /// box until the next change.</summary>
+    [JSInvokable]
+    public void ShowRefusals(string[] refusals)
+    {
+        _refusals = refusals.Length > 0 ? string.Join(" ", refusals) : null;
+        StateHasChanged();
+    }
+
+    private async Task Remove(PendingImage image)
+    {
+        _images.Remove(image);
+        Release(image);
+        _refusals = null;
+        await _textarea.FocusAsync();
     }
 
     private async Task ClickSendAsync() => await JS.InvokeVoidAsync("raccacodeyChat.send", _textarea, _self);
@@ -100,5 +187,27 @@
         await _textarea.FocusAsync();
     }
 
-    public void Dispose() => _self?.Dispose();
+    /// <summary>Lets the page free the images that the URLs hold. Not awaited, because it can't fail in a way that
+    /// matters: when the page is gone, so are they.</summary>
+    private void Release(params PendingImage[] images)
+    {
+        foreach (var image in images) _ = ReleaseAsync(image.Url);
+    }
+
+    private async Task ReleaseAsync(string url)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("URL.revokeObjectURL", url);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        Release([.. _images]);
+        _self?.Dispose();
+    }
 }
