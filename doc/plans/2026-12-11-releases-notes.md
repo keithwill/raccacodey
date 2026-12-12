@@ -21,3 +21,10 @@ What each step of the [plan](2026-12-11-releases.md) learned that later steps ne
 - **The restart's environment**: Velopack's restart passes the old process's environment on to the new version, so `RACCACODEY_DATA_DIR` and `RACCACODEY_UPDATE_SOURCE` carry over.
 - **GitHub with no releases**: `GithubSource` may likewise say "newest" rather than give an error before the first release exists. This wasn't tried.
 - **The script's output**: piping `release.ps1`'s output through `Select-Object` from Bash raises a harmless `out-lineoutput` error, so redirect it to a file instead.
+
+## Step 4: The workflow and the docs
+
+- **Checked locally only**: `.github/workflows/release.yml` parses as YAML (YamlDotNet), its tag check passed `v0.1.0` and `v0.2.0-beta.1` and failed `v1.2`, `v1.2.3.4`, `vfoo` and `v01.0.0`, and `dotnet build -c Release -warnaserror` then `dotnet test -c Release --no-build` passed with 933 tests. `actionlint` isn't installed, and `gh workflow view` needs a push, so neither ran.
+- **Never run on GitHub**: `actions/checkout@v5` and `actions/setup-dotnet@v5` with `10.0.x`, and the version passed through `GITHUB_ENV`. The tag and the token reach the scripts through `env`, not `${{ }}` inside `run`.
+- **Risks for the first run**: `vpk download github` before any release exists may fail rather than find nothing, which would stop the script before packing. The second channel's `upload --merge` into the same release is still untried, and so is packing the AppImage on the runner.
+- **The docs** say the portable zip hasn't been tried, and that Installed apps uninstalls; step 2 uninstalled with the same `Update.exe --uninstall` from a shell.
