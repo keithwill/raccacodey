@@ -71,6 +71,8 @@
     private bool _isRunning;
     private bool _canInterrupt;
     private bool _canSummarize;
+    // Whether the server says that its model can't take images. Asked when the first image is added.
+    private bool _isWithoutVision;
 
     /// <summary>An image to send, and the page's blob: URL that shows it. A data: URI would go back to the page in a
     /// render as large as the image, which takes longer than reading it.</summary>
@@ -79,9 +81,11 @@
     /// <summary>A subagent only takes text, so the images wait for the main model.</summary>
     private bool CanSend => !_isBlank || (_images.Count > 0 && !_canInterrupt);
 
-    private string? Line => _refusals ?? (_images.Count > 0 && _canInterrupt
-        ? "Images go with the next message after the subagent."
-        : null);
+    private string? Line => _refusals ?? (_images.Count == 0 ? null : string.Join(" ", new[]
+    {
+        _isWithoutVision ? "This model can't take images, as far as the server says." : null,
+        _canInterrupt ? "Images go with the next message after the subagent." : null,
+    }.OfType<string>()) is { Length: > 0 } line ? line : null);
 
     /// <summary>The parent renders this component again when the chat changes.</summary>
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
@@ -131,6 +135,7 @@
         Release([.. _images]);
         _images.Clear();
         _refusals = null;
+        _isWithoutVision = false;
         StateHasChanged();
         return true;
     }
@@ -152,8 +157,23 @@
 
         _images.Add(new PendingImage(new ChatImage(mimeType, base64), url));
         _refusals = null;
+        if (_images.Count == 1) _ = CheckImagesAsync();
         StateHasChanged();
         return null;
+    }
+
+    /// <summary>Asks whether the model can take images, and warns if the server says it can't. Sending still works,
+    /// because the server may be wrong.</summary>
+    private async Task CheckImagesAsync()
+    {
+        var vision = await Chat.CheckImagesAsync();
+        await InvokeAsync(() =>
+        {
+            // The images can have been sent or removed in the meantime.
+            if (_images.Count == 0) return;
+            _isWithoutVision = vision == false;
+            StateHasChanged();
+        });
     }
 
     /// <summary>Called by the script after the images of a paste or a drop, with what it refused. They show under the
@@ -170,6 +190,7 @@
         _images.Remove(image);
         Release(image);
         _refusals = null;
+        if (_images.Count == 0) _isWithoutVision = false;
         await _textarea.FocusAsync();
     }
 

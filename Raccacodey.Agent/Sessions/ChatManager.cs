@@ -22,6 +22,9 @@ public sealed class ChatManager
     private readonly Dictionary<Guid, ChatListItem> _items;
     private readonly Dictionary<Guid, Task<LiveChat?>> _open = [];
     private readonly Dictionary<Guid, Task> _deletions = [];
+    // What servers said about images, by server and model. Only answers, so that a server that didn't say, or wasn't
+    // running, is asked again.
+    private readonly Dictionary<ServerSettings, bool> _vision = [];
 
     public ChatManager(
         ChatStore store, SettingsStore settings, ServerClientFactory clients, ServerProbe probe, ToolSet tools,
@@ -34,13 +37,15 @@ public sealed class ChatManager
             () => settings.Current,
             settings.Update,
             clients.CreateCompletionClient,
-            server => probe.GetContextSizeAsync(server)))
+            server => probe.GetContextSizeAsync(server),
+            server => probe.GetVisionAsync(server)))
     {
     }
 
     internal ChatManager(ChatDependencies dependencies)
     {
-        _dependencies = dependencies;
+        var askVision = dependencies.GetVision;
+        _dependencies = dependencies with { GetVision = server => GetVisionAsync(askVision, server) };
         _items = dependencies.Store.ReadSessions().ToDictionary(
             session => session.Id,
             session => new ChatListItem(session.Id, session.Title, session.Updated, IsRunning: false, IsWaiting: false));
@@ -128,6 +133,24 @@ public sealed class ChatManager
             ];
         }
         await Task.WhenAny(Task.WhenAll(ending), Task.Delay(StopTimeout)).ConfigureAwait(false);
+    }
+
+    /// <summary>Asks the server whether it takes images, once for each server and model.</summary>
+    private async Task<bool?> GetVisionAsync(Func<ServerSettings, Task<bool?>> ask, ServerSettings server)
+    {
+        // What the user entered as the context size makes no difference.
+        var key = server with { ContextSize = null };
+        lock (_gate)
+        {
+            if (_vision.TryGetValue(key, out var known)) return known;
+        }
+
+        var vision = await ask(server).ConfigureAwait(false);
+        if (vision is { } answer)
+        {
+            lock (_gate) _vision[key] = answer;
+        }
+        return vision;
     }
 
     private LiveChat? Load(Guid id)

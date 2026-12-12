@@ -172,6 +172,13 @@ public sealed class LiveChat
         get { lock (_gate) return GetTurnToContinue() is not null; }
     }
 
+    /// <summary>Whether <see cref="ContinueWithoutImagesAsync"/> would do anything: the last turn has failed, and its
+    /// message has images.</summary>
+    public bool CanContinueWithoutImages
+    {
+        get { lock (_gate) return GetTurnToContinueWithoutImages() is not null; }
+    }
+
     /// <summary>Whether <see cref="SummarizeAsync"/> would do anything: the chat isn't running, and there is
     /// something to replace.</summary>
     public bool CanSummarize
@@ -234,6 +241,16 @@ public sealed class LiveChat
     /// error. Does nothing unless <see cref="CanContinue"/>. The task is like that of
     /// <see cref="SendAsync"/>.</summary>
     public Task ContinueAsync() => Start(message: null, images: null);
+
+    /// <summary>Takes the images out of the message of the last turn, in the history and on the turn, saves, and
+    /// carries on with the turn, for a model that can't take images. Images of earlier messages stay. Does nothing
+    /// unless <see cref="CanContinueWithoutImages"/>. The task is like that of <see cref="SendAsync"/>.</summary>
+    public Task ContinueWithoutImagesAsync() => Start(message: null, images: null, withoutImages: true);
+
+    /// <summary>Whether the model of the server in the settings takes images, as far as the server says. Null when it
+    /// doesn't say, or there is no server. Each server and model is asked once. Never fails.</summary>
+    public Task<bool?> CheckImagesAsync() =>
+        _dependencies.GetSettings().Server is { } server ? _dependencies.GetVision(server) : Task.FromResult<bool?>(null);
 
     /// <summary>Sends a message while a subagent works, which pauses it. The main model answers in the same turn, and
     /// then the subagent goes on. Returns false, and does nothing, if the text is blank or no subagent is working, which
@@ -435,7 +452,7 @@ public sealed class LiveChat
         lock (_gate) _isClosed = false;
     }
 
-    private Task Start(string? message, IReadOnlyList<ChatImage>? images)
+    private Task Start(string? message, IReadOnlyList<ChatImage>? images, bool withoutImages = false)
     {
         // The whole run uses this one, also if the setting changes.
         var shell = _dependencies.Shells.Resolve(_dependencies.GetSettings().Shell);
@@ -445,6 +462,7 @@ public sealed class LiveChat
             if (_isRunning || _isClosed) return Task.CompletedTask;
 
             ChatTurn turn;
+            IReadOnlyList<ChatImage>? removedImages = null;
             if (message is not null)
             {
                 // Before the turn is added, because the first message needs no note.
@@ -457,8 +475,14 @@ public sealed class LiveChat
             }
             else
             {
-                if (GetTurnToContinue() is not { } last) return Task.CompletedTask;
+                if ((withoutImages ? GetTurnToContinueWithoutImages() : GetTurnToContinue()) is not { } last)
+                    return Task.CompletedTask;
                 turn = last;
+                if (withoutImages)
+                {
+                    removedImages = turn.Images;
+                    turn.RemoveImages();
+                }
                 turn.Resume();
             }
 
@@ -471,15 +495,15 @@ public sealed class LiveChat
             string[] addedFolders = [.. _addedFolders];
             // A search may never yield, which would freeze the window on the UI's thread.
             run = _run = Task.Run(
-                () => RunAsync(turn, message, images, addedFolders, shell, token), CancellationToken.None);
+                () => RunAsync(turn, message, images, removedImages, addedFolders, shell, token), CancellationToken.None);
         }
         RaiseListItemChanged();
         return run;
     }
 
     private async Task RunAsync(
-        ChatTurn turn, string? message, IReadOnlyList<ChatImage>? images, IReadOnlyList<string> addedFolders,
-        Shell shell, CancellationToken cancellationToken)
+        ChatTurn turn, string? message, IReadOnlyList<ChatImage>? images, IReadOnlyList<ChatImage>? removedImages,
+        IReadOnlyList<string> addedFolders, Shell shell, CancellationToken cancellationToken)
     {
         ToolContext? context = null;
         TurnCompletionReason? completion = null;
@@ -493,6 +517,8 @@ public sealed class LiveChat
             // Added here and not by the loop, so that the message is in the history, and can be
             // continued, also when the rest of this can't get as far as having a loop.
             if (message is not null) _session.AppendUser(message, images);
+            // A summary may have taken the message's images out already.
+            if (removedImages is not null) _session.RemoveImages(removedImages);
             UpdateContextTokens();
             SaveMessages();
             Changed?.Invoke();
@@ -1265,6 +1291,10 @@ public sealed class LiveChat
     // Needs _gate.
     private ChatTurn? GetTurnToContinue() =>
         !_isRunning && _turns.LastOrDefault() is { CanContinue: true } turn ? turn : null;
+
+    // Needs _gate.
+    private ChatTurn? GetTurnToContinueWithoutImages() =>
+        GetTurnToContinue() is { Status: TurnStatus.Failed, Images.Count: > 0 } turn ? turn : null;
 
     /// <summary>Keeps something to tell the model with the next message. Before the first one there
     /// is no need, because the system prompt isn't written yet.</summary>

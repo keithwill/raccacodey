@@ -261,6 +261,62 @@ public class ChatSessionTests
         Assert.That(session.Messages[^1].Content, Is.EqualTo(ChatSession.StoppedToolResult));
     }
 
+    [Test]
+    public void RemoveImages_TakesThemOutOfTheLastUserMessage_AndLeavesTheText()
+    {
+        var earlier = new ChatImage("image/png", "QUJD");
+        var image = new ChatImage("image/png", "QUJD");
+        var other = new ChatImage("image/jpeg", "REVG");
+        var session = new ChatSession("sys");
+        session.AppendUser("first", [earlier]);
+        session.AppendAssistant("seen", []);
+        session.AppendUser("look", [image, other]);
+        session.AppendAssistant("", [Call("a")]);
+        session.AppendToolResult("a", "result");
+        var tokens = session.EstimatedInputTokens;
+
+        Assert.That(session.RemoveImages([image, other]), Is.True);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(session.Messages[3].Content, Is.EqualTo("look"));
+            Assert.That(session.Messages[3].Images, Is.Null);
+            // An equal image in an earlier message worked, and stays.
+            Assert.That(session.Messages[1].Images, Is.EqualTo(new[] { earlier }));
+            Assert.That(session.Messages, Has.Count.EqualTo(6));
+            Assert.That(session.EstimatedInputTokens, Is.EqualTo(tokens - 500));
+        });
+    }
+
+    [Test]
+    public void RemoveImages_KeepsThoseOfTheMessageThatWerentNamed()
+    {
+        var image = new ChatImage("image/png", "QUJD");
+        var other = new ChatImage("image/jpeg", "REVG");
+        var session = new ChatSession("sys");
+        session.AppendUser("look", [image, other]);
+
+        Assert.That(session.RemoveImages([image]), Is.True);
+
+        Assert.That(session.Messages[1].Images, Is.EqualTo(new[] { other }));
+    }
+
+    [Test]
+    public void RemoveImages_ChangesNothing_WhenNoMessageHasThem()
+    {
+        var image = new ChatImage("image/png", "QUJD");
+        var session = new ChatSession("sys");
+        session.AppendUser("look", [image]);
+        session.AppendUser("again");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(session.RemoveImages([new ChatImage("image/png", "QUJD")]), Is.False);
+            Assert.That(session.RemoveImages([]), Is.False);
+            Assert.That(session.Messages[1].Images, Is.EqualTo(new[] { image }));
+        });
+    }
+
     private static readonly ChatTool Tool = new("grep", "Searches", """{"a":"b"}""");
 
     private static LlmToolCallRequest Call(string id) => new(id, "read_file", "{}");

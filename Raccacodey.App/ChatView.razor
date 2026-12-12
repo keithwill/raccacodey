@@ -36,7 +36,8 @@
                 @foreach (var turn in _turns)
                 {
                     <ChatTurnView @key="turn" Chat="Chat" Turn="turn" CanContinue="turn == _turnToContinue" OnContinue="Continue"
-                                  CanUndo="!_isRunning && turn.CanUndo" />
+                                  CanContinueWithoutImages="turn == _turnToContinue && _canContinueWithoutImages"
+                                  OnContinueWithoutImages="ContinueWithoutImages" CanUndo="!_isRunning && turn.CanUndo" />
                 }
             </div>
         }
@@ -77,6 +78,7 @@
     private MudIconButton _settingsButton = null!;
     private IReadOnlyList<ChatTurn> _turns = [];
     private ChatTurn? _turnToContinue;
+    private bool _canContinueWithoutImages;
     private bool _isRunning;
     private (int Turns, int Interruptions) _shownMessages = (-1, 0);
     private int _isRenderPlanned;
@@ -118,6 +120,7 @@
     {
         _isRunning = Chat.IsRunning;
         var canContinue = Chat.CanContinue;
+        _canContinueWithoutImages = Chat.CanContinueWithoutImages;
         _turns = Chat.Turns;
         _turnToContinue = canContinue ? _turns[^1] : null;
     }
@@ -133,6 +136,8 @@
 
     // Not awaited, because the task ends with the turn.
     private void Continue() => _ = Chat.ContinueAsync();
+
+    private void ContinueWithoutImages() => _ = Chat.ContinueWithoutImagesAsync();
 
     // The chat outlives this component, and goes on without it.
     public void Dispose() => Chat.Changed -= OnChatChanged;

@@ -27,8 +27,8 @@ public sealed class ChatTurn
     public string UserMessage { get; }
 
     /// <summary>The images the user sent with the message, the same objects that the model's history has. Empty when
-    /// there are none.</summary>
-    public IReadOnlyList<ChatImage> Images { get; }
+    /// there are none. Replaced by a new list, never changed in place, so that the page sees the change.</summary>
+    public IReadOnlyList<ChatImage> Images { get; private set; }
 
     /// <summary>How many images of the message weren't there when the chat was read, and so aren't in
     /// <see cref="Images"/>.</summary>
@@ -161,6 +161,9 @@ public sealed class ChatTurn
         Error = error;
         End(TurnStatus.Failed, error);
     }
+
+    /// <summary>The message no longer has its images, because the model couldn't take them.</summary>
+    internal void RemoveImages() => Images = [];
 
     /// <summary>The turn runs again, without a new message.</summary>
     internal void Resume()

@@ -27,6 +27,10 @@
                 {
                     <div class="ending-action">
                         <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="OnContinue">Try again</MudButton>
+                        @if (CanContinueWithoutImages)
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="OnContinueWithoutImages">Try again without images</MudButton>
+                        }
                     </div>
                 }
             </MudAlert>
@@ -40,7 +44,8 @@
 </div>
 
 @code {
-    private (TurnStatus Status, string? Error, int Items, bool IsSummarizing, bool IsUndone, bool CanContinue, bool CanUndo)? _rendered;
+    private (TurnStatus Status, string? Error, int Items, bool IsSummarizing, bool IsUndone, bool CanContinue,
+        bool CanContinueWithoutImages, bool CanUndo)? _rendered;
 
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
 
@@ -51,6 +56,12 @@
 
     [Parameter] public EventCallback OnContinue { get; set; }
 
+    /// <summary>Whether to offer to carry on with this turn without the images of its message, for a model that can't
+    /// take them.</summary>
+    [Parameter] public bool CanContinueWithoutImages { get; set; }
+
+    [Parameter] public EventCallback OnContinueWithoutImages { get; set; }
+
     /// <summary>Whether to offer to undo this turn now. Any turn can be, while the chat isn't
     /// running.</summary>
     [Parameter] public bool CanUndo { get; set; }
@@ -59,7 +70,8 @@
     // ended still does while the summary that the user asked for is written to it.
     protected override bool ShouldRender()
     {
-        var current = (Turn.Status, Turn.Error, Turn.Items.Count, Turn.IsSummarizing, Turn.IsUndone, CanContinue, CanUndo);
+        var current = (Turn.Status, Turn.Error, Turn.Items.Count, Turn.IsSummarizing, Turn.IsUndone, CanContinue,
+            CanContinueWithoutImages, CanUndo);
         if (current.Status != TurnStatus.Running && !current.IsSummarizing && current == _rendered) return false;
         _rendered = current;
         return true;

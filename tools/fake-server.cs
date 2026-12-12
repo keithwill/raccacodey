@@ -12,6 +12,10 @@
 //                                                            still refuses a longer prompt
 //   dotnet run tools/fake-server.cs -- --save-requests <dir> writes the messages of each request for a reply to
 //                                                            that folder, as 0001.json and on, to compare them
+//   dotnet run tools/fake-server.cs -- --no-vision           says in /props that the model can't take images, and
+//                                                            refuses a request with images with status 400, as
+//                                                            llama.cpp does without an mmproj. Without it, /props
+//                                                            says the model can
 //
 // A request for a summary of the chat gets a few lines, a word at a time for about 5 seconds. They have the number of
 // tool calls since the message that the model is working on, which "loop" goes on counting from. In the request,
@@ -86,6 +90,7 @@ var contextSize = refusesLongPrompts ? tokens : 32768;
 var reportsContextSize = !args.Contains("--no-context-size");
 var port = args.Length > 0 && int.TryParse(args[0], out var number) ? number : 8099;
 var saveRequestsTo = GetOption("--save-requests");
+var hasVision = !args.Contains("--no-vision");
 var savedRequests = 0;
 if (saveRequestsTo is not null) Directory.CreateDirectory(saveRequestsTo);
 
@@ -121,9 +126,13 @@ app.MapGet("/v1/models", () => new
     data = new[] { "fake-small", "fake-large", "fake-coder" }.Select(id => new { id, @object = "model" }),
 });
 
-// As llama.cpp has it. This is where the app finds the context size.
+// As llama.cpp has it. This is where the app finds the context size, and whether the model takes images.
 app.MapGet("/props", () => reportsContextSize
-    ? Results.Json(new { default_generation_settings = new { n_ctx = contextSize } })
+    ? Results.Json(new
+    {
+        default_generation_settings = new { n_ctx = contextSize },
+        modalities = new { vision = hasVision, video = false, audio = false },
+    })
     : Results.NotFound());
 
 app.MapPost("/v1/chat/completions", async (HttpContext context) =>
@@ -138,6 +147,23 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
     var last = messages[^1]!;
     var lastUserText = messages.Where(m => (string?)m!["role"] == "user").Select(TextOf).LastOrDefault() ?? "";
     var userText = AfterSummary(lastUserText);
+
+    var hasImages = messages.Any(m => m!["content"] is JsonArray parts && parts.Any(part => (string?)part!["type"] == "image_url"));
+    if (hasImages && !hasVision)
+    {
+        Log("Refused: the request has images, and the model can't take them.");
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            error = new
+            {
+                code = 400,
+                message = "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj",
+                type = "invalid_request_error",
+            },
+        });
+        return;
+    }
 
     var promptTokens = request.ToJsonString().Length / 4;
     if (refusesLongPrompts && promptTokens > contextSize)

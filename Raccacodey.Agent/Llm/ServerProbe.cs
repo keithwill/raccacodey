@@ -4,8 +4,8 @@ using System.Text.Json;
 
 namespace Raccacodey.Agent.Llm;
 
-/// <summary>Finds out whether a server works, which models it has, and how much context it
-/// allows.</summary>
+/// <summary>Finds out whether a server works, which models it has, how much context it allows, and whether it
+/// takes images.</summary>
 public sealed class ServerProbe
 {
     private const string ChatCompletionsPath = "/chat/completions";
@@ -18,8 +18,9 @@ public sealed class ServerProbe
         _clients = clients;
     }
 
-    /// <summary>The limit for all of <see cref="ConnectAsync"/>, and for each of the two requests of
-    /// <see cref="GetContextSizeAsync"/>. The clients from the factory have none of their own.</summary>
+    /// <summary>The limit for all of <see cref="ConnectAsync"/>, for each of the two requests of
+    /// <see cref="GetContextSizeAsync"/>, and for <see cref="GetVisionAsync"/>. The clients from the factory have none
+    /// of their own.</summary>
     internal TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>Asks the server for its models, trying the URL both with and without <c>/v1</c>.
@@ -98,12 +99,25 @@ public sealed class ServerProbe
         ArgumentNullException.ThrowIfNull(server);
 
         // /props is at the root of the server, not under /v1.
-        return await TryReadAsync(server, "/props", ReadPropsContextSize, cancellationToken).ConfigureAwait(false)
-            ?? await TryReadAsync(server, "models", root => ReadMaxModelLen(root, server.Model), cancellationToken).ConfigureAwait(false);
+        return await TryReadAsync(server, "/props", root => Positive(ReadPropsContextSize(root)), cancellationToken).ConfigureAwait(false)
+            ?? await TryReadAsync(server, "models", root => Positive(ReadMaxModelLen(root, server.Model)), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<int?> TryReadAsync(
-        ServerSettings server, string path, Func<JsonElement, int?> read, CancellationToken cancellationToken)
+    /// <summary>Whether the server's model can take images, from <c>modalities.vision</c> in llama.cpp's
+    /// <c>/props</c>. Null when the server doesn't say. It only throws when <paramref name="cancellationToken"/> is
+    /// cancelled.</summary>
+    public Task<bool?> GetVisionAsync(ServerSettings server, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        return TryReadAsync(
+            server, "/props",
+            root => TryGet(root, "modalities", out var modalities) ? ReadBool(modalities, "vision") : null,
+            cancellationToken);
+    }
+
+    private async Task<T?> TryReadAsync<T>(
+        ServerSettings server, string path, Func<JsonElement, T?> read, CancellationToken cancellationToken)
+        where T : struct
     {
         try
         {
@@ -115,7 +129,7 @@ public sealed class ServerProbe
             if (!response.IsSuccessStatusCode) return null;
 
             using var doc = await ParseAsync(response, timeout.Token).ConfigureAwait(false);
-            return read(doc.RootElement) is > 0 and var size ? size : null;
+            return read(doc.RootElement);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -123,6 +137,8 @@ public sealed class ServerProbe
             return null;
         }
     }
+
+    private static int? Positive(int? size) => size is > 0 ? size : null;
 
     private static int? ReadPropsContextSize(JsonElement root) =>
         // Some builds have it at the top level.
@@ -220,6 +236,11 @@ public sealed class ServerProbe
     private static int? ReadInt(JsonElement element, string name) =>
         TryGet(element, name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)
             ? number
+            : null;
+
+    private static bool? ReadBool(JsonElement element, string name) =>
+        TryGet(element, name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean()
             : null;
 
     private static string? ReadString(JsonElement element, string name) =>

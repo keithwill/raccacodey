@@ -114,6 +114,29 @@ public sealed class ChatSession
         Add(new ChatMessage(ChatRole.User, content, Images: images));
     }
 
+    /// <summary>Takes these images out of the last user message that has any of them, for a model that can't take
+    /// images. The images are found by reference, so that equal ones in earlier messages stay. Returns whether a
+    /// message had them, which it may not after a summary.</summary>
+    public bool RemoveImages(IReadOnlyList<ChatImage> images)
+    {
+        ArgumentNullException.ThrowIfNull(images);
+        if (images.Count == 0) return false;
+
+        for (var i = _messages.Count - 1; i >= 0; i--)
+        {
+            var message = _messages[i];
+            if (message.Role != ChatRole.User || message.Images is not { Count: > 0 } had) continue;
+            if (!had.Any(image => images.Any(removed => ReferenceEquals(image, removed)))) continue;
+
+            ChatImage[] kept = [.. had.Where(image => !images.Any(removed => ReferenceEquals(image, removed)))];
+            _estimatedChars -= EstimateChars(message);
+            _messages[i] = message with { Images = kept.Length > 0 ? kept : null };
+            _estimatedChars += EstimateChars(_messages[i]);
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>Arguments that aren't a JSON object are kept as <c>{}</c>. Some servers parse the
     /// arguments of earlier calls, and would reject every later request.</summary>
     public void AppendAssistant(string content, IReadOnlyList<LlmToolCallRequest> toolCalls)

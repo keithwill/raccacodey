@@ -164,5 +164,94 @@ public class ChatImagesTests
         Assert.That(Directory.Exists(_chats.Paths.SessionFolder(_chat.Id)), Is.False);
     }
 
+    [Test]
+    public async Task ContinueWithoutImages_SendsTheTextAlone_AndSavesTheTurnWithoutThem()
+    {
+        var earlier = Image("image/png", 1, 2, 3);
+        _chats.Llm.EnqueueText("Seen.")
+            .EnqueueFailing(new HttpRequestException("image input is not supported"))
+            .EnqueueText("Text only.");
+        await _chat.SendAsync("first", [earlier]);
+        await _chat.SendAsync("look", [Png, Jpeg]);
+        var failed = _chat.Turns[^1];
+        var images = failed.Images;
+        Assert.That(failed.Status, Is.EqualTo(TurnStatus.Failed));
+        Assert.That(_chat.CanContinueWithoutImages, Is.True);
+
+        await _chat.ContinueWithoutImagesAsync();
+
+        var sent = _chats.Llm.Requests[^1].Messages;
+        Assert.Multiple(() =>
+        {
+            Assert.That(failed.Status, Is.EqualTo(TurnStatus.Completed));
+            Assert.That(failed.Images, Is.Empty);
+            // A new list, so that the page sees the change.
+            Assert.That(images, Has.Count.EqualTo(2));
+            Assert.That(sent[^1].Content, Is.EqualTo("look"));
+            Assert.That(sent[^1].Images, Is.Null);
+            Assert.That(sent[1].Images, Is.EqualTo(new[] { earlier }));
+            Assert.That(_chat.CanContinueWithoutImages, Is.False);
+        });
+
+        _chats.Reload();
+        var reopened = await _chats.OpenAsync(_chat.Id);
+        var saved = _chats.Store.ReadChat(_chat.Id);
+        Assert.Multiple(() =>
+        {
+            Assert.That(reopened.Turns[^1].Images, Is.Empty);
+            Assert.That(reopened.Turns[^1].MissingImages, Is.Zero);
+            Assert.That(reopened.Turns[0].Images, Is.EqualTo(new[] { earlier }));
+            Assert.That(saved.Messages.Where(message => message.Images is not null).Select(message => message.Content),
+                Is.EqualTo(new[] { "first" }));
+        });
+    }
+
+    [Test]
+    public async Task ContinueWithoutImages_DoesNothing_WhenTheMessageHasNone()
+    {
+        _chats.Llm.EnqueueFailing(new HttpRequestException("down"));
+        await _chat.SendAsync("look");
+
+        Assert.That(_chat.CanContinue, Is.True);
+        Assert.That(_chat.CanContinueWithoutImages, Is.False);
+        await _chat.ContinueWithoutImagesAsync();
+        Assert.That(_chat.Turns.Single().Status, Is.EqualTo(TurnStatus.Failed));
+        Assert.That(_chats.Llm.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task CheckImages_AsksOnceForEachServerAndModel_UntilTheServerSays()
+    {
+        List<ServerSettings> asked = [];
+        bool? answer = null;
+        _chats.Vision = server =>
+        {
+            lock (asked) asked.Add(server);
+            return Task.FromResult(answer);
+        };
+        _chats.Reload();
+        var chat = _chats.Manager.Create();
+        var other = _chats.Manager.Create();
+
+        Assert.That(await chat.CheckImagesAsync(), Is.Null);
+        answer = false;
+        Assert.That(await chat.CheckImagesAsync(), Is.False);
+        answer = true;
+        Assert.That(await other.CheckImagesAsync(), Is.False);
+        _chats.Settings = _chats.Settings with { Server = _chats.Settings.Server! with { ContextSize = 9000 } };
+        Assert.That(await chat.CheckImagesAsync(), Is.False);
+        _chats.Settings = _chats.Settings with { Server = _chats.Settings.Server! with { Model = "vision" } };
+        Assert.That(await chat.CheckImagesAsync(), Is.True);
+
+        Assert.That(asked.Select(server => server.Model), Is.EqualTo(new string?[] { null, null, "vision" }));
+    }
+
+    [Test]
+    public async Task CheckImages_IsNull_WithoutAServer()
+    {
+        _chats.Settings = _chats.Settings with { Server = null };
+        Assert.That(await _chat.CheckImagesAsync(), Is.Null);
+    }
+
     private static ChatImage Image(string mimeType, params byte[] bytes) => new(mimeType, Convert.ToBase64String(bytes));
 }

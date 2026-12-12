@@ -321,4 +321,41 @@ public class ServerProbeTests
         Assert.That(await ContextSize(new FakeHttpMessageHandler((_, _) => throw new HttpRequestException("off"))), Is.Null);
         Assert.That(await ContextSize(ServerWith(), url: "not a url"), Is.Null);
     }
+
+    // Vision
+
+    private static Task<bool?> Vision(HttpMessageHandler handler) =>
+        Probe(handler).GetVisionAsync(new ServerSettings("http://box:8080/v1", "sk-abc", "qwen"));
+
+    // As llama.cpp's get_res_props writes it.
+    [TestCase("""{"default_generation_settings":{"n_ctx":8192},"modalities":{"vision":true,"video":false,"audio":false}}""", true)]
+    [TestCase("""{"default_generation_settings":{"n_ctx":8192},"modalities":{"vision":false,"video":false,"audio":true}}""", false)]
+    public async Task Vision_ComesFromPropsAtTheRoot(string props, bool expected)
+    {
+        var handler = ServerWith(("/props", () => Answer(props)));
+
+        Assert.That(await Vision(handler), Is.EqualTo(expected));
+        Assert.That(Asked(handler), Is.EqualTo(new[] { "http://box:8080/props" }));
+        Assert.That(handler.Requests[0].Headers.Authorization?.Parameter, Is.EqualTo("sk-abc"));
+    }
+
+    [TestCase("""{"default_generation_settings":{"n_ctx":8192}}""")]
+    [TestCase("""{"modalities":{}}""")]
+    [TestCase("""{"modalities":{"vision":null}}""")]
+    [TestCase("""{"modalities":{"vision":"true"}}""")]
+    [TestCase("""{"modalities":true}""")]
+    [TestCase("""{"vision":true}""")]
+    [TestCase("[]")]
+    [TestCase("<html></html>")]
+    public async Task Vision_IsUnknown_WhenPropsDoesntSay(string props)
+    {
+        Assert.That(await Vision(ServerWith(("/props", () => Answer(props)))), Is.Null);
+    }
+
+    [Test]
+    public async Task Vision_IsUnknown_WithoutProps()
+    {
+        Assert.That(await Vision(ServerWith()), Is.Null);
+        Assert.That(await Vision(new FakeHttpMessageHandler((_, _) => throw new HttpRequestException("off"))), Is.Null);
+    }
 }
