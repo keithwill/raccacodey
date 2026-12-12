@@ -6,6 +6,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- A release passes -p:Version=<version>, taken from its tag. -->
+    <Version>0.0.0-dev</Version>
     <!-- Made from Icon\raccacodey.svg by tools/make-icon.py. -->
     <ApplicationIcon>Icon\raccacodey.ico</ApplicationIcon>
   </PropertyGroup>
@@ -25,6 +27,8 @@
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView" Version="10.0.16" />
     <PackageReference Include="MudBlazor" Version="9.4.0" />
     <PackageReference Include="PhotinoX.Blazor" Version="5.5.0" />
+    <!-- At the same version as the vpk tool in .config/dotnet-tools.json. -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 
   <ItemGroup>

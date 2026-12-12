@@ -9,6 +9,7 @@ using Raccacodey.Agent.Processes;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tools;
+using Velopack;
 
 namespace Raccacodey.App;
 
@@ -23,6 +24,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // First, and only once: Velopack starts the exe with its own arguments while
+        // installing, updating and uninstalling, and this exits in those cases.
+        VelopackApp.Build().Run();
+
         PhotinoWindow? mainWindow = null;
         AppDomain.CurrentDomain.UnhandledException += (_, e) => ShowFatalError(mainWindow, e.ExceptionObject);
 
