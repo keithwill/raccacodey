@@ -108,7 +108,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Add a reply to the fake server, `images`, that says how many images the last user message has and their types, and list it in the comment at its top.
   - Done when, in the app: a pasted screenshot shows as a thumbnail and can be removed; a 4K one is added as it is; a pasted text still pastes as text; dropping a PNG and a JPEG adds both, and a `.txt` is refused; a ninth image and a file over 40 MB are refused; "images" with two images gets "2 images: image/png, image/jpeg" back; an image alone, with no text, is sent; while the fake server's `delegate wait` runs, a message pauses the subagent and the images stay. A 15 MB image is added without a noticeable wait.
 
-- [ ] **3. Images in the user's message**
+- [x] **3. Images in the user's message** (0f32afa)
   - Show `Images` and `MissingImages` in `UserMessageView`, and the dialog at full size.
   - Done when, in the app: the sent images show in the message, a click shows one full size, and after closing and starting the app again the chat shows them the same. With an image file of a saved chat deleted, the chat loads with "Image missing" in its place. The copy button copies only the text.
 
