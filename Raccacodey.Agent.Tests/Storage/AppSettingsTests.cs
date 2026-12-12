@@ -26,6 +26,9 @@ public class AppSettingsTests
         Assert.That(new AppSettings(MaxRoundTrips: saved).GetMaxRoundTrips(), Is.EqualTo(expected));
 
     [Test]
+    public void YoloModeIsOffByDefault() => Assert.That(new PermissionSettings().YoloMode, Is.False);
+
+    [Test]
     public void LongChatsAreSummarizedByDefault() => Assert.That(new AppSettings().SummarizesLongChats, Is.True);
 
     [Test]

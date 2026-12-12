@@ -40,6 +40,8 @@ public sealed class ChatManager
             server => probe.GetContextSizeAsync(server),
             server => probe.GetVisionAsync(server)))
     {
+        // For as long as the app runs, like the manager.
+        settings.Changed += OnSettingsChanged;
     }
 
     internal ChatManager(ChatDependencies dependencies)
@@ -49,6 +51,23 @@ public sealed class ChatManager
         _items = dependencies.Store.ReadSessions().ToDictionary(
             session => session.Id,
             session => new ChatListItem(session.Id, session.Title, session.Updated, IsRunning: false, IsWaiting: false));
+    }
+
+    /// <summary>Applies a change of the settings to the questions that are open. Returns at once.</summary>
+    internal void OnSettingsChanged()
+    {
+        LiveChat[] chats;
+        lock (_gate)
+        {
+            chats =
+            [
+                .. _open.Values
+                    .Where(opened => opened.IsCompletedSuccessfully)
+                    .Select(opened => opened.Result)
+                    .OfType<LiveChat>(),
+            ];
+        }
+        foreach (var chat in chats) chat.WithdrawAllowedQuestion();
     }
 
     /// <summary>How long <see cref="StopAllAsync"/> waits.</summary>

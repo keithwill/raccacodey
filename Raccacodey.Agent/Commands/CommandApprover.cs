@@ -26,7 +26,7 @@ internal sealed class CommandApprover(
         do
         {
             var permissions = getPermissions() ?? new PermissionSettings();
-            if (permissions.AllowAllCommands) return null;
+            if (permissions.AllowAllCommands || permissions.YoloMode) return null;
 
             IReadOnlyList<CommandPart>? uncovered = null;
             if (split.Parts is { } parts)

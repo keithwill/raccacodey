@@ -19,6 +19,7 @@ public class FileChangerTests
     private Func<string, CancellationToken, Task<WriteAnswer>> _answer = null!;
     private TurnAllowance _allowance = null!;
     private bool _asksBeforeEdits;
+    private bool _allowsEverything;
     private List<string> _askedAboutEdits = null!;
     private Func<bool?> _answerEdit = null!;
     private SemaphoreSlim _gate = null!;
@@ -41,11 +42,12 @@ public class FileChangerTests
         _answer = (_, _) => Task.FromResult(WriteAnswer.Refused);
         _allowance = new TurnAllowance();
         _asksBeforeEdits = false;
+        _allowsEverything = false;
         _askedAboutEdits = [];
         _answerEdit = () => false;
         _gate = new SemaphoreSlim(1, 1);
         _files = new FileChanger(
-            _scratch, data, _backups, () => _folders, _allowance, () => _asksBeforeEdits,
+            _scratch, data, _backups, () => _folders, _allowance, () => _asksBeforeEdits, () => _allowsEverything,
             async (path, token) =>
             {
                 _asked.Add(path);
@@ -335,6 +337,40 @@ public class FileChangerTests
 
         Assert.That(File.ReadAllText(settings), Is.EqualTo("{}"));
         Assert.That(_asked, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task YoloMode_ChangesFilesInAndOutsideTheFoldersWithoutAsking()
+    {
+        _asksBeforeEdits = true;
+        _allowsEverything = true;
+        var inside = _temporary.WriteFile("work/a.txt", "old");
+        var outside = _temporary.WriteFile("other/b.txt", "old");
+
+        Assert.That(await WriteAsync(inside, "new"), Is.Null);
+        Assert.That(await WriteAsync(outside, "new"), Is.Null);
+        Assert.That(await DeleteAsync(outside), Is.Null);
+
+        Assert.That(File.ReadAllText(inside), Is.EqualTo("new"));
+        Assert.That(File.Exists(outside), Is.False);
+        Assert.That(_asked, Is.Empty);
+        Assert.That(_askedAboutEdits, Is.Empty);
+        Assert.That(_folders, Is.EqualTo(new[] { _work }));
+        // Undo covers them.
+        Assert.That(_recorded.OfType<FileChange>().Where(change => change.IsFinished).Select(change => change.Path),
+            Is.EqualTo(new[] { Real(inside), Real(outside), Real(outside) }));
+    }
+
+    [Test]
+    public async Task YoloMode_StillRefusesTheDataFolder()
+    {
+        _allowsEverything = true;
+
+        var settings = _temporary.WriteFile("data/settings.json", "{}");
+
+        Assert.That(await WriteAsync(settings, "new"), Does.Contain("in Raccacodey's own data folder"));
+        Assert.That(File.ReadAllText(settings), Is.EqualTo("{}"));
+        Assert.That(_asked, Is.Empty);
     }
 
     [Test]

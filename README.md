@@ -265,6 +265,11 @@ The gear opens the settings in place of the chat:
 - **Permissions**: whether to ask before edits, whether to ask about commands or allow them
   all, the shell, and the list of saved prefixes, which you can add to, edit and remove.
   These are saved at once and count for every chat, also while it works.
+- **YOLO mode**: allows every command and every file change without asking, also outside the
+  chat's folders, and answers any question about them that is waiting. The lightning button next
+  to Send turns it on and off too, and is orange while it is on. Files are still
+  copied, so Undo covers them, but not what commands did. The app's own data folder stays out
+  of bounds.
 - **System prompt**: the text at the start of the instructions for the model. The app always
   adds a paragraph about subagents, the folders, the shell and `AGENTS.md` or `CLAUDE.md` after
   it. Only new chats and new subagents use a changed text.

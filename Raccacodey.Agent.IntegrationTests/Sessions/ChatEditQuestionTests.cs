@@ -224,6 +224,27 @@ public class ChatEditQuestionTests
     }
 
     [Test]
+    public async Task YoloMode_AllowsTheOpenQuestionAndChangesFilesOutsideTheFolders()
+    {
+        Write("a.txt", "new");
+        Write(Path.Combine(_outside.Path, "b.txt"), "new");
+        _chats.Llm.EnqueueText("ok");
+
+        var sending = _chat.SendAsync("hi");
+        var question = await QuestionAsync<EditQuestion>();
+        _chats.Settings = _chats.Settings with { Permissions = new PermissionSettings(AskBeforeEdits: true, YoloMode: true) };
+        await sending.WaitAsync(TimeSpan.FromSeconds(30));
+        // Too late.
+        question.Refuse();
+
+        Assert.That(Calls().Select(call => call.State), Is.All.EqualTo(ToolCallState.Succeeded));
+        Assert.That(File.ReadAllText(Path.Combine(_work.Path, "a.txt")), Is.EqualTo("new"));
+        Assert.That(File.ReadAllText(Path.Combine(_outside.Path, "b.txt")), Is.EqualTo("new"));
+        Assert.That(_chat.AddedFolders, Is.Empty);
+        Assert.That(_chat.Question, Is.Null);
+    }
+
+    [Test]
     public async Task FileThatChangesDuringTheQuestion_IsReadAgain()
     {
         var path = _work.WriteFile("a.txt", "one two");

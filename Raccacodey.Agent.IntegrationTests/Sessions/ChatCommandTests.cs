@@ -215,6 +215,24 @@ public class ChatCommandTests
     }
 
     [Test]
+    public async Task YoloMode_AllowsTheOpenQuestionAndNeverAsks()
+    {
+        Script("mkdir a");
+        Script("mkdir b; echo made");
+
+        var sending = _chat.SendAsync("hi");
+        var question = await QuestionAsync();
+        _chats.Settings = _chats.Settings with { Permissions = new PermissionSettings(YoloMode: true) };
+        await sending;
+        // Too late.
+        question.Refuse();
+        await SendWithoutQuestionAsync(_chat);
+
+        Assert.That(Made(), Is.EqualTo(new[] { "a", "b" }));
+        Assert.That(_chat.Question, Is.Null);
+    }
+
+    [Test]
     public async Task Output_IsOnTheCardBeforeTheEnd()
     {
         AllowEverything();

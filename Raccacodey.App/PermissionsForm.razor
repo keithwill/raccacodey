@@ -10,6 +10,17 @@
                Label="Ask before edits" Class="ml-n3" />
     <div class="hint">Shows each change to a file in the chat's folders before it is made.</div>
 
+    <MudSwitch T="bool" Value="Permissions.YoloMode" ValueChanged="SetYoloMode" Color="Color.Warning"
+               Label="YOLO mode" Class="ml-n3" />
+    <div class="hint">Allows everything without asking, and answers the questions that are open. The composer has it too.</div>
+    @if (Permissions.YoloMode)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true">
+            The model can run any command and change any file without asking, also outside the chat's folders. The
+            other permissions don't count while it is on. Undo covers the files, but not what commands do.
+        </MudAlert>
+    }
+
     <fieldset>
         <legend>Commands</legend>
         <label>
@@ -69,6 +80,8 @@
     private void OnSettingsChanged() => _ = Task.Run(() => InvokeAsync(StateHasChanged));
 
     private void SetAskBeforeEdits(bool value) => Update(permissions => permissions with { AskBeforeEdits = value });
+
+    private void SetYoloMode(bool value) => Update(permissions => permissions with { YoloMode = value });
 
     private void SetAllowAllCommands(bool value) => Update(permissions => permissions with { AllowAllCommands = value });
 

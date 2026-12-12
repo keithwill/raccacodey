@@ -76,8 +76,9 @@ There is one set of permissions per user, and it applies to every session. The s
 1. **Ask before edits**: off by default. The first change in the session's folders then shows its diff and asks. "Allow once" covers every later one until the turn ends, and "Don't allow" gives the model an error. Files in the scratch directory aren't asked about. For a file outside the folders, the question about the folder shows the diff too, so nobody is asked twice.
 2. **Commands**: "ask unless allowed" (default) or "allow everything".
 3. **Allowed commands**: the saved prefixes, which can be added, edited and removed.
+4. **YOLO mode**: off by default. While it is on, every permission question is answered yes without being shown: any command runs, and any file can change, also outside the session's folders, which aren't added to. The other three settings don't count then. Raccacodey's own data folder stays out of bounds, files are still copied for Undo, and a subagent's question about going on is still asked. Turning it on also answers the permission questions that are open, in every session.
 
-They are on the settings page with the [shell](#shell), and a change counts at once, also in a turn that is running.
+They are on the settings page with the [shell](#shell), and a change counts at once, also in a turn that is running. YOLO mode is also a button in the composer, which is orange while it is on.
 
 ### Shell
 

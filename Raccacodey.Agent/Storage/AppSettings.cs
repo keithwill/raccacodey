@@ -43,10 +43,14 @@ public sealed record AppSettings(
 /// <summary>What the agent can do without asking. It applies to every chat.</summary>
 /// <param name="AllowedCommands">The saved prefixes. One that was edited in the file may not be
 /// valid. Null when there are none.</param>
+/// <param name="YoloMode">Whether every permission question is answered with yes, without being shown: any
+/// command runs, and any file can change, also outside the chat's folders. Raccacodey's own data folder stays out
+/// of bounds. Turning it on also answers the questions that are open.</param>
 public sealed record PermissionSettings(
     bool AskBeforeEdits = false,
     bool AllowAllCommands = false,
-    IReadOnlyList<string>? AllowedCommands = null)
+    IReadOnlyList<string>? AllowedCommands = null,
+    bool YoloMode = false)
 {
     /// <summary>The saved prefixes, without the repeated ones and the nulls that an edited file can have.
     /// Not a property, because that would be saved too.</summary>

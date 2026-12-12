@@ -11,6 +11,8 @@ namespace Raccacodey.Agent.Files;
 /// it.</param>
 /// <param name="asksBeforeEdits">Whether the user wants to be asked now about changes in the chat's
 /// folders.</param>
+/// <param name="allowsEverything">Whether the user wants nothing to be asked now, in or outside the chat's
+/// folders.</param>
 /// <param name="askAboutFolder">Asks the user about a real path outside those folders, and adds the folder
 /// to the chat if they say so. Returns null if the question was taken away. What was checked before can have
 /// changed then.</param>
@@ -26,6 +28,7 @@ internal sealed class FileChanger(
     Func<IReadOnlyList<string>> getFolders,
     TurnAllowance allowance,
     Func<bool> asksBeforeEdits,
+    Func<bool> allowsEverything,
     Func<string, CancellationToken, Task<WriteAnswer?>> askAboutFolder,
     Func<string, CancellationToken, Task<bool?>> askAboutEdit,
     Action<FileChange?> record,
@@ -60,7 +63,7 @@ internal sealed class FileChanger(
             if (access == WriteAccess.Refused)
                 return new FileTargetResult(null, $"Can't change '{shown}': it is in Raccacodey's own data folder.");
 
-            if (access == WriteAccess.Ask)
+            if (access == WriteAccess.Ask && !allowsEverything())
             {
                 if (await askAboutFolder(real.Path, cancellationToken).ConfigureAwait(false) is not { } answer)
                     continue;
@@ -77,7 +80,8 @@ internal sealed class FileChanger(
                 continue;
             }
 
-            if (access == WriteAccess.Folder && real.Path != approved && asksBeforeEdits() && !allowance.Edits
+            if (access == WriteAccess.Folder && real.Path != approved && asksBeforeEdits() && !allowsEverything()
+                && !allowance.Edits
                 && !allowance.Folders.Any(folder => WriteRules.IsInside(real.Path, folder)))
             {
                 if (await askAboutEdit(real.Path, cancellationToken).ConfigureAwait(false) is not { } isAllowed)

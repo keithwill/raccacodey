@@ -22,25 +22,27 @@
        back older text over what is being typed. *@
     <textarea @ref="_textarea" @oninput="e => _isBlank = string.IsNullOrWhiteSpace((string?)e.Value)"
               rows="1" placeholder="@(_canInterrupt ? "Message. This pauses the subagent" : "Message")" aria-label="Message"></textarea>
+    @* Its tooltips open above, because below there is no room in the window. *@
     <div class="toolbar">
         <span class="context" title="@ContextTooltip">@ContextText</span>
         @if (ContextText is not null)
         {
-            <MudTooltip Text="Summarize now, to make room in the model's context">
+            <MudTooltip Text="Summarize now, to make room in the model's context" Placement="Placement.Top">
                 <MudIconButton Icon="@Icons.Material.Filled.Summarize" Size="Size.Small" OnClick="SummarizeAsync"
                                Disabled="!_canSummarize" aria-label="Summarize now" />
             </MudTooltip>
         }
+        <YoloToggle />
         @if (_canInterrupt || !_isRunning)
         {
-            <MudTooltip Text="Send">
+            <MudTooltip Text="Send" Placement="Placement.Top">
                 <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                                OnClick="ClickSendAsync" Disabled="!CanSend" aria-label="Send" />
             </MudTooltip>
         }
         @if (_isRunning)
         {
-            <MudTooltip Text="Stop">
+            <MudTooltip Text="Stop" Placement="Placement.Top">
                 <MudIconButton Icon="@Icons.Material.Filled.Stop" Variant="Variant.Filled" Color="Color.Error" Size="Size.Small"
                                OnClick="StopAsync" aria-label="Stop" />
             </MudTooltip>

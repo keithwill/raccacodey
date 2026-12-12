@@ -31,7 +31,7 @@ public abstract class WriteToolTests : ToolTests
         var data = Path.Combine(OuterFolder, "data");
         _files = new FileChanger(
             Path.Combine(data, "scratch"), data, Path.Combine(data, "backups"), () => [WorkingFolder],
-            new TurnAllowance(), () => false,
+            new TurnAllowance(), () => false, () => false,
             (path, _) =>
             {
                 Asked.Add(path);

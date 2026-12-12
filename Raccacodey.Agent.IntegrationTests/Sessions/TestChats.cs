@@ -46,7 +46,16 @@ internal sealed class TestChats : IAsyncDisposable
     /// <see cref="Reload"/>.</summary>
     public IReadOnlyList<ITool>? Tools { get; set; }
 
-    public AppSettings Settings { get; set; } = new(new ServerSettings("http://localhost/v1"));
+    /// <summary>Setting it tells the manager, like the settings store of the app.</summary>
+    public AppSettings Settings
+    {
+        get;
+        set
+        {
+            field = value;
+            Manager.OnSettingsChanged();
+        }
+    } = new(new ServerSettings("http://localhost/v1"));
 
     /// <summary>What saving the settings throws, if anything.</summary>
     public Exception? SettingsFailure { get; set; }

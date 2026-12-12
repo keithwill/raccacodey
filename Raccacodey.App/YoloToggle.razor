@@ -1,0 +1,42 @@
+@* Turns YOLO mode on and off, from the composer. The settings page has it too. *@
+@implements IDisposable
+@inject SettingsStore Settings
+@inject ISnackbar Snackbar
+
+@* A filled button has more padding, so both get as much, or it would grow when turned on. That is also the size of
+   Send. *@
+<MudTooltip Text="@Tooltip" Placement="Placement.Top">
+    <MudIconButton Icon="@Icons.Material.Filled.Bolt" Size="Size.Small" Variant="@(IsOn ? Variant.Filled : Variant.Text)"
+                   Color="@(IsOn ? Color.Warning : Color.Default)" OnClick="Toggle" Style="padding: 5px"
+                   aria-label="YOLO mode" aria-pressed="@(IsOn ? "true" : "false")" />
+</MudTooltip>
+
+@code {
+    private bool IsOn => Settings.Current.Permissions is { YoloMode: true };
+
+    private string Tooltip => IsOn
+        ? "YOLO mode is on: every command and file change is allowed without asking, in every chat. Click to turn it off."
+        : "Turn on YOLO mode: allow every command and file change without asking, in every chat.";
+
+    protected override void OnInitialized() => Settings.Changed += OnSettingsChanged;
+
+    // Raised on any thread, see PermissionsForm.
+    private void OnSettingsChanged() => _ = Task.Run(() => InvokeAsync(StateHasChanged));
+
+    private void Toggle()
+    {
+        try
+        {
+            Settings.Update(settings => settings with
+            {
+                Permissions = (settings.Permissions ?? new PermissionSettings()) with { YoloMode = !IsOn },
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Snackbar.Add($"The settings can't be saved. Details: {ex.Message}", Severity.Error);
+        }
+    }
+
+    public void Dispose() => Settings.Changed -= OnSettingsChanged;
+}

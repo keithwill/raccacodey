@@ -64,6 +64,8 @@ public sealed class LiveChat
     private CancellationTokenSource? _stop;
     private Task _run = Task.CompletedTask;
     private UserQuestion? _question;
+    // Takes the open question away, so that the tool checks again whether it has to ask. Null when nothing asks.
+    private CancellationTokenSource? _withdrawal;
     // From its start until the main model has been told how it ended. Only the run sets it.
     private ActiveSubagent? _subagent;
     private int _contextTokens;
@@ -689,7 +691,7 @@ public sealed class LiveChat
     {
         var files = new FileChanger(
             ScratchFolder, _dependencies.Store.DataFolder, _dependencies.Store.GetBackupsFolder(Id),
-            GetFolders, run.Turn.Allowance, AsksBeforeEdits,
+            GetFolders, run.Turn.Allowance, AsksBeforeEdits, IsYoloModeOn,
             (path, token) => AskAboutFolderAsync(turn, path, token),
             (path, token) => AskAboutEditAsync(turn, path, token),
             change => RecordChange(run.Turn, turn, change), _dependencies.FileGate);
@@ -996,6 +998,31 @@ public sealed class LiveChat
 
     private bool AsksBeforeEdits() => _dependencies.GetSettings().Permissions is { AskBeforeEdits: true };
 
+    private bool IsYoloModeOn() => _dependencies.GetSettings().Permissions is { YoloMode: true };
+
+    /// <summary>Takes away the open question if it asks for a permission and YOLO mode is on, so that the tool goes
+    /// on without it. Returns at once, from any thread.</summary>
+    internal void WithdrawAllowedQuestion()
+    {
+        CancellationTokenSource? withdrawal;
+        lock (_gate)
+            withdrawal = _question is CommandQuestion or WriteQuestion or EditQuestion && IsYoloModeOn() ? _withdrawal : null;
+        if (withdrawal is null) return;
+
+        // On another thread, because the tool goes on inside Cancel.
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                withdrawal.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The question was answered meanwhile.
+            }
+        });
+    }
+
     /// <summary>Asks the user whether a tool can change a file outside the chat's folders, and adds the
     /// folder if that is the answer. Returns null like <see cref="AskAsync"/>. Only called by the tool that is
     /// running.</summary>
@@ -1051,7 +1078,8 @@ public sealed class LiveChat
             return default;
         }
 
-        using var ending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, paused);
+        using var withdrawal = new CancellationTokenSource();
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, paused, withdrawal.Token);
         lock (_gate)
         {
             // Interrupt holds the lock too. From then on, the main model can have a question here.
@@ -1059,8 +1087,11 @@ public sealed class LiveChat
             question.IsFromSubagent = subagent is not null;
             turn.Activity = TurnActivity.WaitingForUser;
             _question = question;
+            _withdrawal = withdrawal;
         }
         RaiseListItemChanged();
+        // YOLO mode can have been turned on after the tool checked, but before the question was there.
+        WithdrawAllowedQuestion();
         try
         {
             var answer = await question.WaitAsync(ending.Token).ConfigureAwait(false);
@@ -1077,6 +1108,7 @@ public sealed class LiveChat
             lock (_gate)
             {
                 if (_question == question) _question = null;
+                if (_withdrawal == withdrawal) _withdrawal = null;
             }
             RaiseListItemChanged();
         }
