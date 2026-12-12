@@ -119,7 +119,7 @@ Each step is one commit. All tests pass at the end of every step, and the build 
   - Unit tests for reading `/props` with vision true, false and missing, and for removing the images of the last user message from the history. Run triggers 3 and 5.
   - Done when, against the fake server without vision: adding an image shows the warning; sending fails with the server's error; "Try again without images" sends the text alone and gets an answer; the turn and, after a restart, the saved chat no longer have the images. With vision, there is no warning.
 
-- [ ] **5. Docs**
+- [x] **5. Docs** (77e1b59)
   - `design.md`: a short section on images the user sends, with a link to this plan: paste and drop, sent full size, stored beside `chat.json`, shown unlike images in replies, and the warning for models without vision.
   - `README.md`: in what the app does, that images can be pasted or dropped into a message for a model that can see them.
   - Done when the docs say what the steps found, including any limit step 2 changed.

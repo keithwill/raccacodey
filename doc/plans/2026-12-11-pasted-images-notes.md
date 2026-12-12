@@ -29,3 +29,7 @@
 - `ChatManager` keeps only true and false answers, by server and model (not the entered context size), so a server that didn't answer is asked again. A false answer stays until the app restarts, even if the server is restarted with an `mmproj`; sending still works.
 - "Try again without images" only shows for a failed turn (not after the round trip limit). It takes the images out of the turn and its message in `chat.json`, but their files stay in the `images` folder until the chat is deleted.
 - The fake server's `--no-vision` says `vision: false` in `/props` and refuses any request with images with status 400; without it `/props` says `vision: true`. For step 5: the warning's text is "This model can't take images, as far as the server says."
+
+## Step 5
+
+- `design.md` has a section "Images the user sends", and `images/` in its storage tree. The README's list of what the app does has a line on images. No limit changed in step 2, so the docs give 8 images and 40 MB. The checks for the user are still open.
