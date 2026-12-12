@@ -97,7 +97,7 @@ At 43d72b1, with 933 unit tests.
 
 Each step is one commit. All tests pass at the end of every step, and the build gives no warnings. UI checks set `RACCACODEY_DATA_DIR`, use the fake server, and are driven over the debug port, as `CLAUDE.md` describes.
 
-- [ ] **1. Images on turns, saved beside the chat**
+- [x] **1. Images on turns, saved beside the chat** (5d75396)
   - Add `ChatTurn.Images` and `MissingImages`, `SendAsync` with images, `AppPaths.ImagesFolder`, the saved form of images and `ChatStore`'s writing and reading, as designed.
   - Unit tests: a turn and the session get the images, blank text with images is sent and without them isn't, the saved form maps both ways for messages and turns, and `Interrupt` is unchanged.
   - Integration tests in `Sessions/`: an image is written once and named in `chat.json`, which has no base64; the same image twice is one file; a chat with images reads back equal; a missing file loads the chat without the image and counts it; deleting the chat deletes the images. Run triggers 3 and 4.
