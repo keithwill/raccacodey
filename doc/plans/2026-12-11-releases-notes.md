@@ -28,3 +28,13 @@ What each step of the [plan](2026-12-11-releases.md) learned that later steps ne
 - **Never run on GitHub**: `actions/checkout@v5` and `actions/setup-dotnet@v5` with `10.0.x`, and the version passed through `GITHUB_ENV`. The tag and the token reach the scripts through `env`, not `${{ }}` inside `run`.
 - **Risks for the first run**: `vpk download github` before any release exists may fail rather than find nothing, which would stop the script before packing. The second channel's `upload --merge` into the same release is still untried, and so is packing the AppImage on the runner.
 - **The docs** say the portable zip hasn't been tried, and that Installed apps uninstalls; step 2 uninstalled with the same `Update.exe --uninstall` from a shell.
+
+## Step 5: The first release
+
+- **Tagged**: `v0.1.0` on b1a3997, after all integration tests passed locally (804 passed, 106 skipped for shells not offered here, 0 failed, 5 m 35 s), `dotnet build` gave no warnings and the 933 unit tests passed.
+- **The workflow**: run 48910225791 passed at the first try in 2 m 45 s (the job 2 m 40 s): setting up .NET 28 s, the build 46 s, the tests 9 s, and publishing, packing and uploading 64 s. Nothing had to change.
+- **The release** "Raccacodey 0.1.0", published and not a prerelease, has both channels: `Raccacodey.App-win-Setup.exe` (51,380,663 bytes), `Raccacodey.App-win-Portable.zip` (43,792,483), `Raccacodey.App-0.1.0-full.nupkg` (43,829,687), `Raccacodey.App.AppImage` (44,910,233), `Raccacodey.App-0.1.0-linux-full.nupkg` (44,253,018), `releases.win.json` (262), `releases.linux.json` (268) and `RELEASES` (84). `assets.*.json` and `RELEASES-linux` aren't uploaded.
+- **Two channels**: `--merge` worked as the script has it. The win upload creates a draft, uploads and publishes it; the linux upload finds the release ("Merge flag is enabled"), adds its files and skips publishing, since it is already published.
+- **No release yet**: `vpk download github` with no releases warns "No releases found" and exits 0, so the first run packs without deltas. This was tried locally before the tag was pushed too.
+- **Install**: the release's `Setup.exe`, run with `RACCACODEY_DATA_DIR` set to a temp folder and without `RACCACODEY_UPDATE_SOURCE`, installed and started the app. After connecting to the fake server, the settings showed "Version 0.1.0", and "Check for updates" against GitHub said "This is the newest version." `Update.exe --uninstall` then removed the install folder (a few seconds later), the uninstall key and the desktop shortcut.
+- **Left alone**: `vpk pack` for Windows warns "No architecture specified with --runtime, defaulting to x86". Packing with `--runtime win-x64` might be worth adding, but the x64 app installed and ran.
