@@ -242,6 +242,17 @@ A chat that is about to fill the model's context is summarized, and the model go
 
 **The button** beside the context display summarizes now, while the chat isn't running, also with the switch off. It summarizes in the same way as in a turn. The chat counts as running meanwhile, so Stop ends it, and the messages stay as they were. Subagents have no button.
 
+## Images the user sends
+
+An image can be pasted into the message box, or an image file dropped on it, and goes to the model with the message. The details are in the [plan](plans/2026-12-11-pasted-images.md).
+
+- **Paste and drop only**, with no attach button. PNG, JPEG, GIF and WebP are taken, at most 8 per message and 40 MB each. Anything else is refused with a line under the box, also other files on the clipboard. A message can be only images.
+- **Sent full size**, as `data:` URIs in the message's content, with no scaling. The estimate of the context counts 1000 characters per image, which is less than most models take, so the server's count after a reply is the true one.
+- **Stored beside `chat.json`**, in the chat's `images` folder, written once before the `chat.json` that names them. The file name is the SHA-256 of the bytes, so the same image twice is one file. `chat.json` has only the type and the file name, never base64, because it is written whole after each tool result. A missing file doesn't stop the chat from loading, and its place says "Image missing".
+- **Shown in the user's message** as thumbnails, 96 px high, and full size in a dialog when clicked. This differs from [images in replies](#prompt-and-theme), which stay links: these come from the user's own clipboard and can't send anything anywhere. The copy button copies only the text.
+- **Not with a message that pauses a [subagent](#interrupting)**, because that reaches the main model as text. The box keeps its images, and says that they go with the next message after the subagent.
+- **Models without vision get a warning** when the first image is added: "This model can't take images, as far as the server says." It comes from `modalities.vision` in llama.cpp's `/props`, asked once per server and model. Sending still works, because the server may be wrong, and a server that says nothing gets no warning. A failed turn with images offers "Try again without images", which takes them out of that message and goes on. Their files stay until the chat is deleted.
+
 ## Prompt and theme
 
 - The built-in system prompt is as short as yamca's ("You are a coding assistant."), plus the folders and the shell.
@@ -263,6 +274,7 @@ settings.json                server with its context size, permissions, allowed 
 raccacodey.lock              held while the app runs, so only one copy does
 sessions/<id>/session.json   title, folders, shell, dates, background processes the model believes to be running
 sessions/<id>/chat.json      messages of the main model, and what the chat showed, with the steps of its subagents and the summaries
+sessions/<id>/images/        images the user sent, named by their SHA-256
 sessions/<id>/scratch/
 sessions/<id>/backups/
 processes/<name>-<n>.txt     output of the background processes

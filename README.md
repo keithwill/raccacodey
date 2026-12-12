@@ -23,6 +23,9 @@ describes what is planned.
   See [Subagents](#subagents).
 - **Summarizes long chats**, so that a chat that fills the model's context can go on. See
   [Long chats](#long-chats).
+- **Takes images with a message.** Paste a screenshot into the message box, or drop image
+  files on it, for a model that can see them. If the server says that the model can't, the
+  box warns you.
 - **Undoes the changes of a turn**, also of an older one. See [Undo](#undo).
 - **Works in a folder you choose** for each chat, before its first message. If that
   folder has an `AGENTS.md` or a `CLAUDE.md`, it is given to the model. If it has both,
