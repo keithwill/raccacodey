@@ -1,0 +1,40 @@
+@* Asks before an update restarts the app while chats or background processes are running. *@
+<MudDialog DefaultFocus="DefaultFocus.FirstChild">
+    <DialogContent>
+        <div>Restarting stops what is running.</div>
+        @if (Chats.Count > 0)
+        {
+            <div class="list-title">These chats will be stopped:</div>
+            <ul>
+                @foreach (var chat in Chats)
+                {
+                    <li>@chat</li>
+                }
+            </ul>
+        }
+        @if (Processes.Count > 0)
+        {
+            <div class="list-title">These background processes will be stopped:</div>
+            <ul>
+                @foreach (var process in Processes)
+                {
+                    <li>@process</li>
+                }
+            </ul>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton OnClick="() => Dialog.Close()" Variant="Variant.Filled" Color="Color.Primary">Restart</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+
+    /// <summary>The titles of the running chats.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Chats { get; set; } = [];
+
+    /// <summary>The names of the background processes that haven't ended.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Processes { get; set; } = [];
+}

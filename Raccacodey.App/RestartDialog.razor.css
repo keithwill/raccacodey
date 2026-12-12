@@ -1,0 +1,12 @@
+.list-title {
+    margin-top: 1rem;
+}
+
+ul {
+    max-height: 20vh;
+    margin-top: 0.25rem;
+    padding-left: 1.25rem;
+    overflow-y: auto;
+    list-style: disc;
+    overflow-wrap: anywhere;
+}

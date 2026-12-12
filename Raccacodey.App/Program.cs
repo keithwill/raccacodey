@@ -66,6 +66,7 @@ internal static class Program
             builder.Services.AddSingleton<ChatStore>();
             builder.Services.AddSingleton<ChatManager>();
             builder.Services.AddSingleton(new FolderDialog(() => mainWindow!));
+            builder.Services.AddSingleton(new AppUpdater(() => mainWindow!));
 
             // The window has closed by now. Waiting on this thread is safe, because neither chats nor processes
             // need it. The chats come first, because they use the processes.

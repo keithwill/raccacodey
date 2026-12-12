@@ -1,0 +1,22 @@
+.updates {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+/* The error can hold long paths and URLs. */
+.updates ::deep .message {
+    overflow-wrap: anywhere;
+}
+
+.actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.status {
+    font-size: 0.875rem;
+    color: var(--mud-palette-text-secondary);
+}

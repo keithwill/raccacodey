@@ -1,0 +1,125 @@
+@* The version, and a newer one when the user asks for it. Nothing is checked by itself. *@
+@using Velopack
+@implements IDisposable
+@inject AppUpdater Updater
+@inject ChatManager Chats
+@inject ProcessManager Processes
+@inject IDialogService Dialogs
+
+@if (!Updater.IsInstalled)
+{
+    <div>Version @Updater.Version. This copy wasn't installed, so it can't update itself.</div>
+}
+else
+{
+    <div class="updates">
+        <div class="version">Version @Updater.Version</div>
+
+        @if (_update is { } update)
+        {
+            <MudAlert Severity="Severity.Info" Class="message">Version @update.TargetFullRelease.Version is available.</MudAlert>
+        }
+        else if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="message">Couldn't check for updates: @_error</MudAlert>
+        }
+        else if (_checked)
+        {
+            <MudAlert Severity="Severity.Success" Class="message">This is the newest version.</MudAlert>
+        }
+
+        <div class="actions">
+            <span class="status" role="status">@(_progress is { } percent ? $"Downloading… {percent}%" : null)</span>
+            <MudButton Variant="@(_update is null ? Variant.Filled : Variant.Outlined)" Color="@(_update is null ? Color.Primary : Color.Default)"
+                       OnClick="CheckAsync" Disabled="@(_checking || _progress is not null)">
+                @(_checking ? "Checking…" : "Check for updates")
+            </MudButton>
+            @if (_update is not null)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="UpdateAsync" Disabled="@(_checking || _progress is not null)">
+                    Update and restart
+                </MudButton>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _checking;
+    private bool _checked;
+    private UpdateInfo? _update;
+    private string? _error;
+    private int? _progress;
+    private bool _disposed;
+
+    private async Task CheckAsync()
+    {
+        _checking = true;
+        _update = null;
+        _error = null;
+        try
+        {
+            // Velopack reads a folder without awaiting, which would hold up the page.
+            _update = await Task.Run(Updater.CheckAsync);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _checking = false;
+            _checked = true;
+        }
+    }
+
+    private async Task UpdateAsync()
+    {
+        if (_update is not { } update) return;
+        if (!await ConfirmRestartAsync()) return;
+
+        _progress = 0;
+        try
+        {
+            await Task.Run(() => Updater.DownloadAsync(update, OnProgress));
+        }
+        catch (Exception ex)
+        {
+            _progress = null;
+            _error = ex.Message;
+            _update = null;
+            return;
+        }
+        if (_disposed) return;
+        Updater.RestartInto(update);
+    }
+
+    // Only asks when something would be stopped.
+    private async Task<bool> ConfirmRestartAsync()
+    {
+        var chats = Chats.Chats.Where(chat => chat.IsRunning).Select(chat => chat.Title).ToList();
+        var processes = Processes.Processes
+            .Where(process => process.Status.State != ProcessState.Ended)
+            .Select(process => CommandText.Show(process.Name))
+            .ToList();
+        if (chats.Count == 0 && processes.Count == 0) return true;
+
+        var parameters = new DialogParameters<RestartDialog>
+        {
+            { dialog => dialog.Chats, chats },
+            { dialog => dialog.Processes, processes },
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
+        var dialog = await Dialogs.ShowAsync<RestartDialog>("Restart to update?", parameters, options);
+        return await dialog.Result is { Canceled: false };
+    }
+
+    private void OnProgress(int percent) => _ = InvokeAsync(() =>
+    {
+        if (_progress is null) return;
+        _progress = percent;
+        StateHasChanged();
+    });
+
+    public void Dispose() => _disposed = true;
+}
