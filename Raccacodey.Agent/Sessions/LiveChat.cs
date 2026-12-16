@@ -15,8 +15,6 @@ namespace Raccacodey.Agent.Sessions;
 /// </summary>
 public sealed class LiveChat
 {
-    private const int MaxTitleLength = 60;
-
     /// <summary>What the error of a full context begins with while summarizing is off. For a subagent, it is only
     /// this.</summary>
     internal const string ContextFullError = "The chat is too long for the model's context.";
@@ -26,13 +24,6 @@ public sealed class LiveChat
         ContextFullError + " Summarize it with the button below the message box, or start a new one.";
 
     private const string NoServerError = "There is no server to send this to. Add one in the server settings.";
-
-    private const string PausedSubagentFact =
-        "A subagent is paused. It goes on by itself once you have finished your reply. Use stop_subagent if the user "
-        + "wants it to stop.";
-
-    /// <summary>How many of the changed files the facts of a summary name, the last ones that were changed.</summary>
-    private const int MaxChangedFilesInFacts = 30;
 
     private readonly ChatDependencies _dependencies;
     private readonly DateTimeOffset _created;
@@ -44,13 +35,9 @@ public sealed class LiveChat
     private readonly Lock _gate = new();
     private readonly List<ChatTurn> _turns = [];
     private string? _customTitle;
-    private string? _folder;
-    private readonly List<string> _addedFolders = [];
-    // What the model hasn't been told yet, oldest first. The first _sentNotes of them have been taken for a
-    // message, and the first _notesInSnapshot are in _messages. Those only stay until chat.json has them.
-    private readonly List<string> _notes = [];
-    private int _sentNotes;
-    private int _notesInSnapshot;
+    private readonly ChatFolders _folders;
+    // Its snapshot is _messages.
+    private readonly ChatNotes _notes;
     // A copy of the messages, so that any thread can save them. Only the run replaces it. Null before the first
     // message.
     private IReadOnlyList<ChatMessage>? _messages;
@@ -72,12 +59,7 @@ public sealed class LiveChat
     // The server and the shell that the run uses. Null between runs.
     private ServerSettings? _runServer;
     private Shell? _runShell;
-    // What the server last said about its context size. Null until then, and if it doesn't say.
-    private int? _reportedContextSize;
-    private ServerSettings? _contextSizeServer;
-    // The questions about it are numbered, so that a late answer can't replace a newer one.
-    private int _contextSizeQuestions;
-    private int _answeredContextSizeQuestion;
+    private readonly ContextSizeAnswers _contextSize = new();
     private string? _saveError;
 
     // Held while saving, because writes to the same file must not overlap. Taken before _gate.
@@ -93,12 +75,14 @@ public sealed class LiveChat
         _dependencies = dependencies;
         Id = Guid.NewGuid();
         _created = _updated = DateTimeOffset.UtcNow;
+        _folders = new ChatFolders();
+        _notes = new ChatNotes();
         _summarizer = CreateSummarizer();
     }
 
     /// <summary>As above, but the chat starts in the given folder instead of its scratch folder.</summary>
     internal LiveChat(ChatDependencies dependencies, string folder)
-        : this(dependencies) => _folder = NormalizeFolder(folder);
+        : this(dependencies) => _folders = new ChatFolders(ChatFolders.Normalize(folder));
 
     /// <summary>A saved chat. Throws if the messages can't be used.</summary>
     internal LiveChat(ChatDependencies dependencies, SavedSession session, SavedChat chat)
@@ -109,9 +93,8 @@ public sealed class LiveChat
         _created = session.Created;
         _updated = session.Updated;
         _customTitle = session.CustomTitle;
-        _folder = session.Folder;
-        _addedFolders.AddRange(session.AddedFolders ?? []);
-        _notes.AddRange(session.Notes ?? []);
+        _folders = new ChatFolders(session.Folder, session.AddedFolders);
+        _notes = new ChatNotes(session.Notes);
         _shell = session.Shell;
         _processes.AddRange(session.Processes ?? []);
         _turns.AddRange(chat.Turns.Select(turn => turn.ToTurn()));
@@ -133,13 +116,13 @@ public sealed class LiveChat
     /// <summary>The working folder. Null means the chat works in its <see cref="ScratchFolder"/>.</summary>
     public string? Folder
     {
-        get { lock (_gate) return _folder; }
+        get { lock (_gate) return _folders.Working; }
     }
 
     /// <summary>A snapshot of the chat's other folders, in the order they were added.</summary>
     public IReadOnlyList<string> AddedFolders
     {
-        get { lock (_gate) return [.. _addedFolders]; }
+        get { lock (_gate) return [.. _folders.Added]; }
     }
 
     /// <summary>The chat's own folder for temporary files. It doesn't exist before the first
@@ -234,7 +217,7 @@ public sealed class LiveChat
         {
             lock (_gate)
             {
-                return new ChatListItem(Id, GetTitle(), _updated, _folder, _isRunning, _question is not null);
+                return new ChatListItem(Id, GetTitle(), _updated, _folders.Working, _isRunning, _question is not null);
             }
         }
     }
@@ -361,14 +344,10 @@ public sealed class LiveChat
 
     private void AddFolder(string path, bool withNote)
     {
-        var folder = NormalizeFolder(path);
+        var folder = ChatFolders.Normalize(path);
         lock (_gate)
         {
-            if (IsSameFolder(folder, _folder) || IsSameFolder(folder, ScratchFolder) || FindAddedFolder(folder) >= 0)
-                return;
-
-            if (_folder is null && _turns.Count == 0) _folder = folder;
-            else _addedFolders.Add(folder);
+            if (!_folders.Add(folder, ScratchFolder, hasStarted: _turns.Count > 0)) return;
             if (withNote) AddNote(FileChanger.DescribeAddedFolder(folder));
         }
         OnFoldersChanged();
@@ -380,22 +359,10 @@ public sealed class LiveChat
     /// started.</exception>
     public void RemoveFolder(string path)
     {
-        var folder = NormalizeFolder(path);
+        var folder = ChatFolders.Normalize(path);
         lock (_gate)
         {
-            if (IsSameFolder(folder, _folder))
-            {
-                if (_turns.Count > 0)
-                    throw new InvalidOperationException("The working folder can't change after the first message.");
-                _folder = _addedFolders.FirstOrDefault();
-                if (_folder is not null) _addedFolders.RemoveAt(0);
-            }
-            else
-            {
-                var index = FindAddedFolder(folder);
-                if (index < 0) return;
-                _addedFolders.RemoveAt(index);
-            }
+            if (!_folders.Remove(folder, hasStarted: _turns.Count > 0)) return;
             AddNote($"The user removed the folder {ToolPaths.ToForwardSlashes(folder)}. "
                 + "Writing there now needs the user's permission.");
         }
@@ -429,7 +396,7 @@ public sealed class LiveChat
     /// <summary>Gives the chat a name, or takes it away for null or blank text.</summary>
     public void Rename(string? title)
     {
-        lock (_gate) _customTitle = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+        lock (_gate) _customTitle = ChatTitle.Normalize(title);
         if (HasStarted) Save(includingChat: false);
         RaiseListItemChanged();
     }
@@ -483,7 +450,7 @@ public sealed class LiveChat
                 AddProcessNotes();
                 turn = new ChatTurn(message, images);
                 _turns.Add(turn);
-                message = TakeNotes() + message;
+                message = _notes.Take() + message;
             }
             else
             {
@@ -504,7 +471,7 @@ public sealed class LiveChat
             var token = _stop.Token;
             // Taken here, because a folder added from now on gets a note, and mustn't be in the system
             // prompt as well.
-            string[] addedFolders = [.. _addedFolders];
+            string[] addedFolders = [.. _folders.Added];
             // A search may never yield, which would freeze the window on the UI's thread.
             run = _run = Task.Run(
                 () => RunAsync(turn, message, images, removedImages, addedFolders, shell, token), CancellationToken.None);
@@ -775,7 +742,7 @@ public sealed class LiveChat
             {
                 AddProcessNotes();
                 return ToolResult.Ok(
-                    $"The subagent is paused, because the user sent this message:\n\n{TakeNotes()}{message}\n\n"
+                    $"The subagent is paused, because the user sent this message:\n\n{_notes.Take()}{message}\n\n"
                     + "Answer it. The subagent goes on by itself once you have finished your reply, and you get its result then.\n"
                     + "Use stop_subagent if the user wants it to stop.") with
                 {
@@ -835,7 +802,7 @@ public sealed class LiveChat
             lock (_gate)
             {
                 AddProcessNotes();
-                return TakeNotes("The subagent is paused. It goes on by itself once you have finished your reply, and you "
+                return _notes.Take("The subagent is paused. It goes on by itself once you have finished your reply, and you "
                     + "get its result then. Use stop_subagent if the user wants it to stop.") + message;
             }
         }
@@ -934,7 +901,7 @@ public sealed class LiveChat
             lock (_gate)
             {
                 turn.IsUndone = result.IsUndone;
-                var shown = files.Select(file => ToolPaths.Display(_folder ?? ScratchFolder, file));
+                var shown = files.Select(file => ToolPaths.Display(_folders.Working ?? ScratchFolder, file));
                 AddNote($"The user undid your changes to these files: {string.Join(", ", shown)}. "
                     + "Read them again before you use or change them.");
             }
@@ -949,7 +916,7 @@ public sealed class LiveChat
     /// <summary>All folders the chat can write in, apart from the scratch folder.</summary>
     private IReadOnlyList<string> GetFolders()
     {
-        lock (_gate) return _folder is null ? [.. _addedFolders] : [_folder, .. _addedFolders];
+        lock (_gate) return _folders.All;
     }
 
     private int GetMaxRoundTrips() => _dependencies.GetSettings().GetMaxRoundTrips();
@@ -982,24 +949,13 @@ public sealed class LiveChat
     {
         lock (_gate)
         {
-            List<string> facts = [];
-            string[] folders = [_folder ?? ScratchFolder, .. _addedFolders];
-            facts.Add($"You can write in: {string.Join(", ", folders.Select(ToolPaths.ToForwardSlashes))}");
-            facts.Add($"Commands run in: {shell.Name}");
-
             var processes = subagentProcesses?.GetRunning()
                 ?? [.. _processes.Where(IsProcessRunning).Select(process => process.Name)];
-            if (processes.Count > 0)
-                facts.Add($"Background processes that are running: {string.Join(", ", processes)}");
-
             IEnumerable<ChatTurn> turns = subagentTurn is null ? _turns.Where(turn => !turn.IsUndone) : [subagentTurn];
-            var files = turns.SelectMany(turn => turn.Changes).Select(change => change.Path)
-                .Reverse().Distinct(StringComparer.FromComparison(WriteRules.PathComparison))
-                .Take(MaxChangedFilesInFacts).Reverse().Select(GetShownPath).ToList();
-            if (files.Count > 0) facts.Add($"Files changed so far: {string.Join(", ", files)}");
-
-            if (subagentTurn is null && _subagent is not null) facts.Add(PausedSubagentFact);
-            return [.. facts];
+            return SummaryFacts.Build(
+                [_folders.Working ?? ScratchFolder, .. _folders.Added], shell.Name, processes,
+                turns.SelectMany(turn => turn.Changes).Select(change => change.Path), GetShownPath,
+                isSubagentPaused: subagentTurn is null && _subagent is not null);
         }
     }
 
@@ -1196,34 +1152,17 @@ public sealed class LiveChat
     private async Task FindContextSizeAsync(ServerSettings server)
     {
         int question;
-        lock (_gate)
-        {
-            if (!server.IsSameServer(_contextSizeServer)) _reportedContextSize = null;
-            _contextSizeServer = server;
-            question = ++_contextSizeQuestions;
-        }
+        lock (_gate) question = _contextSize.Ask(server);
 
         var size = await _dependencies.GetContextSize(server).ConfigureAwait(false);
-        lock (_gate)
-        {
-            // A later run can have asked another server in the meantime, or already have an answer.
-            if (!server.IsSameServer(_contextSizeServer) || question < _answeredContextSizeQuestion) return;
-            _answeredContextSizeQuestion = question;
-            _reportedContextSize = size;
-        }
-        Changed?.Invoke();
+        bool isKept;
+        // A later run can have asked another server in the meantime, or already have an answer.
+        lock (_gate) isKept = _contextSize.Answer(server, question, size);
+        if (isKept) Changed?.Invoke();
     }
 
     /// <summary>The caller holds the lock.</summary>
-    private int? GetContextSize()
-    {
-        var current = _dependencies.GetSettings().Server;
-        // A run goes on with its server when the user chooses another one.
-        if ((_runServer ?? current) is not { } server) return null;
-        if (_reportedContextSize is { } reported && server.IsSameServer(_contextSizeServer)) return reported;
-        // A number that was entered during the run counts at once.
-        return (server.IsSameServer(current) ? current! : server).GetContextSize();
-    }
+    private int? GetContextSize() => _contextSize.Get(_runServer, _dependencies.GetSettings().Server);
 
     private void UpdateContextTokens()
     {
@@ -1239,7 +1178,7 @@ public sealed class LiveChat
         lock (_gate)
         {
             _messages = messages;
-            _notesInSnapshot = _sentNotes;
+            _notes.MarkSnapshot();
         }
     }
 
@@ -1264,11 +1203,10 @@ public sealed class LiveChat
                 if (_isClosed) return;
                 messages = _messages;
                 // Notes are only left out together with the messages that have them.
-                savedNotes = includingChat ? _notesInSnapshot : 0;
-                string[] notes = [.. _notes.Skip(savedNotes)];
+                (savedNotes, var notes) = _notes.GetToSave(withChat: includingChat);
                 session = new SavedSession(
-                    ChatStore.SchemaVersion, Id, GetTitle(), _created, _updated, _customTitle, _folder,
-                    _addedFolders.Count > 0 ? [.. _addedFolders] : null,
+                    ChatStore.SchemaVersion, Id, GetTitle(), _created, _updated, _customTitle, _folders.Working,
+                    _folders.Added.Count > 0 ? [.. _folders.Added] : null,
                     notes.Length > 0 ? notes : null,
                     _shell,
                     _processes.Count > 0 ? [.. _processes] : null);
@@ -1285,12 +1223,7 @@ public sealed class LiveChat
                     _dependencies.Store.WriteChat(Id, new SavedChat(
                         ChatStore.SchemaVersion, messages, [.. Turns.Select(SavedTurn.From)]));
                     _isChatFileOld = false;
-                    lock (_gate)
-                    {
-                        _notes.RemoveRange(0, savedNotes);
-                        _sentNotes -= savedNotes;
-                        _notesInSnapshot -= savedNotes;
-                    }
+                    lock (_gate) _notes.Forget(savedNotes);
                 }
                 _dependencies.Store.WriteSession(session);
             }
@@ -1366,44 +1299,8 @@ public sealed class LiveChat
     private void RemoveProcess(string name) =>
         _processes.RemoveAll(process => process.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The notes that haven't been sent, as the start of a message. Empty when there are
-    /// none.</summary>
-    /// <param name="last">Another one to put after them. It isn't kept if the message can't be saved.</param>
     // Needs _gate.
-    private string TakeNotes(string? last = null)
-    {
-        string[] unsent = [.. _notes.Skip(_sentNotes), .. last is null ? Array.Empty<string>() : [last]];
-        var notes = unsent.Select(note => $"[Note: {note}]\n").ToList();
-        _sentNotes = _notes.Count;
-        return notes.Count > 0 ? string.Concat(notes) + "\n" : "";
-    }
-
-    // Needs _gate.
-    private int FindAddedFolder(string folder) => _addedFolders.FindIndex(added => IsSameFolder(folder, added));
-
-    // Needs _gate.
-    private string GetTitle()
-    {
-        if (_customTitle is not null) return _customTitle;
-        if (_turns.Count == 0) return "New chat";
-
-        var line = _turns[0].UserMessage.Trim().Split('\n', '\r')[0].TrimEnd();
-        // A message can be only images.
-        if (line.Length == 0) return "New chat";
-        if (line.Length <= MaxTitleLength) return line;
-
-        // Not between the two halves of an emoji.
-        var length = char.IsHighSurrogate(line[MaxTitleLength - 1]) ? MaxTitleLength - 1 : MaxTitleLength;
-        return line[..length].TrimEnd() + "…";
-    }
-
-    internal static string NormalizeFolder(string path)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-    }
-
-    private static bool IsSameFolder(string folder, string? other) => folder.Equals(other, WriteRules.PathComparison);
+    private string GetTitle() => ChatTitle.Get(_customTitle, _turns.FirstOrDefault()?.UserMessage);
 
     /// <summary>What went wrong, for the user.</summary>
     /// <param name="contextFullAdvice">What comes before the error if the context is full, which is while summarizing

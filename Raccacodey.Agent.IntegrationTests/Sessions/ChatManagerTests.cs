@@ -521,6 +521,28 @@ public class ChatManagerTests
     }
 
     /// <summary>Two finished chats. The second is the newest.</summary>
+    [Test]
+    public void NewChatsFolderIsItsWorkingFolder()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Ignore("The folder's path is resolved as Windows spells it.");
+
+        var chat = _chats.Manager.Create("C:\\Work\\");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(chat.Folder, Is.EqualTo("C:\\Work"));
+            // Until the first message, it isn't on the list or on disk.
+            Assert.That(_chats.Manager.Chats, Is.Empty);
+            Assert.That(Directory.Exists(_chats.Paths.SessionsFolder), Is.False);
+        });
+    }
+
+    [Test]
+    public void NewChatWithoutFolderWorksInScratch()
+    {
+        Assert.That(_chats.Manager.Create().Folder, Is.Null);
+    }
+
     private async Task<(Guid First, Guid Second)> SaveTwoAsync()
     {
         _chats.Llm.EnqueueText("a").EnqueueText("b");

@@ -54,7 +54,7 @@ public sealed record AppSettings(
     /// of them. The path is stored in its normalized form, so the same folder isn't listed twice.</summary>
     public AppSettings WithRecentFolder(string folder) => this with
     {
-        RecentFolders = [.. GetRecentFolders().Prepend(LiveChat.NormalizeFolder(folder)).Take(MaxRecentFolders)],
+        RecentFolders = [.. GetRecentFolders().Prepend(ChatFolders.Normalize(folder)).Take(MaxRecentFolders)],
     };
 
     public AppSettings WithoutRecentFolder(string folder) =>
