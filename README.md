@@ -4,8 +4,8 @@ A desktop AI agent for local models. Open it like any other app, give it the URL
 of an OpenAI-compatible server, and chat. It is mainly for coding and small games.
 
 It is at an early stage. For now it can read, search and change your files, run commands,
-start background processes, hand out work to subagents and summarize long chats. [doc/design.md](doc/design.md)
-describes what is planned.
+start background processes, hand out work to subagents and summarize long chats. This README says
+what it does for you. [doc/design.md](doc/design.md) says how it works, and why.
 
 ## What it does
 
@@ -30,9 +30,11 @@ describes what is planned.
 - **Works in a folder you choose** for each chat, before its first message. If that
   folder has an `AGENTS.md` or a `CLAUDE.md`, it is given to the model. If it has both,
   only `AGENTS.md` is. Other folders can be added and
-  removed at any time.
-- **Saves chats** and lists them in a sidebar, where they can be reopened, continued,
-  renamed and deleted. A chat goes on working while you look at another.
+  removed at any time. The folder menu lists the folders you chose recently, so you
+  don't need the dialog every time.
+- **Saves chats** and lists them in a sidebar, grouped by their folder, where they can be
+  reopened, continued, renamed and deleted. The **+** beside a folder's name starts a new chat
+  in it. A chat goes on working while you look at another.
 - **Shows what the model does**: its reasoning, each use of a tool with the result,
   and how much of the model's context the chat takes up.
 
@@ -147,8 +149,8 @@ and the same saved prefixes count.
 **All chats share the processes.** The model can read the output of any of them and stop it,
 whichever chat started it. A name can only be used for one running command at a time.
 
-**Processes**, at the bottom of the sidebar, shows how many are running, and opens a page in
-place of the chat. It lists them with their state, command and folder, and shows the output of
+**Processes**, at the bottom of the sidebar once the model has started one, shows how many are
+running, and opens a page in place of the chat. It lists them with their state, command and folder, and shows the output of
 the one you choose. You can stop and restart them there, and a restart doesn't ask again.
 
 A process can show "Command ended, something it started is still running". This can be a game
@@ -327,55 +329,10 @@ Then start `Raccacodey.exe` in that folder. It needs the other files there, abou
 
 ## Releasing
 
-A version is a tag of `v` and a [SemVer 2](https://semver.org) version, such as `v0.1.0`.
-A suffix, as in `v0.2.0-beta.1`, makes a prerelease, which installed copies don't see. Any
-other tag that starts with `v` makes the release fail before anything is built.
+Pushing a version tag such as `v0.2.0` makes a GitHub release. [doc/releases.md](doc/releases.md)
+says how, and how to try one locally.
 
-1. Run all the integration tests, as above.
-2. Push the tag:
-
-   ```sh
-   git tag v0.2.0
-   git push origin v0.2.0
-   ```
-
-The workflow in `.github/workflows/release.yml` then builds, runs the unit tests and runs
-`tools/release.ps1`. That publishes for Windows and Linux, packs both with
-[Velopack](https://velopack.io), and uploads them to the GitHub release
-`Raccacodey 0.2.0`. It also makes a delta from the previous release, so updates are small.
-
-To try a release without pushing, run the script in PowerShell 7 from the repository's root:
-
-```powershell
-./tools/release.ps1 -Version 0.1.0
-```
-
-It gets Velopack's `vpk` with `dotnet tool restore`, and leaves the installer, the zip, the
-AppImage and the packages in `Releases`, which git ignores. Each run replaces the installer,
-the zip and the AppImage. The installer starts the app with its own environment, so set
-`RACCACODEY_DATA_DIR` before running it, to leave your chats alone. To try an update, pack
-a newer version too, and set `RACCACODEY_UPDATE_SOURCE` to the `Releases` folder before
-starting the installed app. It then looks for updates there instead of on GitHub.
-
-## The icon
-
-The icon is a raccoon face, drawn as an SVG in `Raccacodey.App/Icon/raccacodey.svg`. The exe
-has it built in, and the window shows it. On Linux the window's icon is set but hasn't been
-seen, and macOS gets no icon until there is an app bundle.
-
-The `.ico` for Windows and the `.png` for Linux beside the SVG are made from it by a script,
-and checked in, so that building needs neither Python nor Edge. After changing the SVG, run
-from the repository's root:
-
-```sh
-python tools/make-icon.py
-```
-
-It needs Python with Pillow (`pip install pillow`), and Edge, which draws the SVG. Give
-`--edge <path>` for an Edge or Chrome at another place.
-
-The empty chat shows the same raccoon from `Raccacodey.App/wwwroot/raccacodey.svg`, which is
-a copy of the SVG. Copy it there again when the icon changes, because the script doesn't.
+The icon, and the script that makes its `.ico` and `.png`, are in [doc/theme.md](doc/theme.md).
 
 ## Your data
 

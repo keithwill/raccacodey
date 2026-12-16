@@ -1,8 +1,22 @@
 # Raccacodey
 
 Desktop AI agent for local models: Blazor components in a PhotinoX window, with
-no web server. The design is in [doc/design.md](doc/design.md), and the plans for
-building it are in `doc/plans/`.
+no web server. The design is in [doc/design.md](doc/design.md), which links the
+documents for its larger parts, such as commands, subagents, PhotinoX and MudBlazor.
+The [README](README.md) says what users see.
+
+## Documents
+
+- **The README is for users, and `doc/` for how and why.** Describe a feature's behavior
+  in the README and its mechanism and reasons in `doc/`, linking each to the other
+  rather than repeating it.
+- **Keep `doc/` in the present.** When a change makes something in it untrue, fix it in
+  the same commit. A part that grows large gets a document of its own, linked from
+  `design.md`.
+- **A plan in `doc/plans/` is only for work in progress.** When a plan is finished, fold
+  what still matters into `doc/`, or into code comments if it is about one place in the
+  code, then delete the plan and its notes, and fix the links to them. Git keeps them.
+  Don't link a plan from anywhere that outlives it.
 
 ## Build, test and run
 
@@ -68,7 +82,8 @@ dotnet run --project Raccacodey.App
 ```
 
 A request for a missing asset returns status 200 with `text/plain`, so check the
-content type and not only the status.
+content type and not only the status. [doc/checking-the-ui.md](doc/checking-the-ui.md)
+has more on driving the page, native dialogs and the fake server.
 
 `tools/fake-server.cs` stands in for a real server at `http://localhost:8099`, with
 scripted replies chosen by words in the message. The comment at its top lists them. It
@@ -84,7 +99,7 @@ Pushing a tag such as `v0.2.0` runs `.github/workflows/release.yml`, which publi
 GitHub release, so only push one when asked. The workflow builds, runs the unit tests and
 then `tools/release.ps1`, which publishes, packs with Velopack and uploads. Run the script
 without `-Upload` to pack locally into `Releases`, which is ignored. Like the fake server,
-it isn't part of the build. The README's "Releasing" section has the details.
+it isn't part of the build. [doc/releases.md](doc/releases.md) has the details.
 
 ```powershell
 ./tools/release.ps1 -Version 0.1.0
