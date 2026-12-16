@@ -67,4 +67,43 @@ public class AppSettingsTests
         Assert.That(new PermissionSettings(AllowedCommands: ["a", null!, "git *", "a"]).GetPrefixes(), Is.EqualTo(new[] { "a", "git *" }));
         Assert.That(new PermissionSettings().GetPrefixes(), Is.Empty);
     }
+
+    [Test]
+    public void RecentFoldersAreNoneByDefault() => Assert.That(new AppSettings().RecentFolders, Is.Null);
+
+    [Test]
+    public void NewFolderGoesToTheFrontAndRepeatedOnesDropOut()
+    {
+        var settings = new AppSettings(RecentFolders: ["C:\\one", "C:\\two"])
+            .WithRecentFolder(@"C:\one\")
+            .WithRecentFolder(@"C:\three");
+
+        Assert.That(settings.GetRecentFolders(), Is.EqualTo(new[] { @"C:\three", @"C:\one", @"C:\two" }));
+    }
+
+    [Test]
+    public void RecentFolders_AreCappedAtTheMaximum()
+    {
+        var settings = new AppSettings();
+        for (var i = 0; i < AppSettings.MaxRecentFolders + 3; i++)
+            settings = settings.WithRecentFolder($@"C:\folder{i}");
+
+        Assert.That(settings.GetRecentFolders(), Has.Count.EqualTo(AppSettings.MaxRecentFolders));
+        Assert.That(settings.GetRecentFolders(), Is.EqualTo(new[] { @"C:\folder10", @"C:\folder9", @"C:\folder8", @"C:\folder7", @"C:\folder6", @"C:\folder5", @"C:\folder4", @"C:\folder3" }));
+    }
+
+    [Test]
+    public void RecentFoldersOfAnEditedFile_LeaveOutNullsAndRepeatedOnes()
+    {
+        Assert.That(
+            new AppSettings(RecentFolders: ["C:\\a", null!, "C:\\b", "C:\\a"]).GetRecentFolders(),
+            Is.EqualTo(new[] { "C:\\a", "C:\\b" }));
+        Assert.That(new AppSettings().GetRecentFolders(), Is.Empty);
+    }
+
+    [Test]
+    public void RecentFolderIsRemoved() =>
+        Assert.That(
+            new AppSettings(RecentFolders: ["C:\\a", "C:\\b"]).WithoutRecentFolder(@"C:\a").GetRecentFolders(),
+            Is.EqualTo(new[] { "C:\\b" }));
 }

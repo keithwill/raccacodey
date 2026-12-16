@@ -1,6 +1,7 @@
 @* The button with the working folder's name, and its menu of the chat's folders. It is rendered again
    whenever ChatView is, so it doesn't listen to the chat itself. *@
 @inject FolderDialog FolderDialog
+@inject SettingsStore Settings
 
 @* The browser's own popover and not a MudMenu, where Tab closes the menu, so that the keyboard can't
    get to the buttons of a folder. *@
@@ -24,6 +25,16 @@
     }
     @Row("Scratch folder", Chat.Folder is null ? "Working folder" : "For temporary files", Chat.ScratchFolder,
         canOpen: Directory.Exists(Chat.ScratchFolder), canRemove: false)
+    @if (RecentFolders is { Count: > 0 } recentFolders)
+    {
+        <div class="heading">Recent</div>
+        @foreach (var folder in recentFolders)
+        {
+            @Row(GetName(folder), null, folder, canOpen: true, canRemove: false,
+                onAdd: () => AddRecent(folder),
+                onDelete: () => Settings.Update(s => s.WithoutRecentFolder(folder)))
+        }
+    }
     @* A message at the top right would be behind the menu. *@
     @if (_openError is not null)
     {
@@ -50,18 +61,53 @@
         _ => "Choose folder",
     };
 
-    private RenderFragment Row(string name, string? use, string path, bool canOpen, bool canRemove) =>
+    /// <summary>The saved folders that still exist and that this chat doesn't have, newest first.
+    /// Empty when there are none.</summary>
+    private List<string> RecentFolders
+    {
+        get
+        {
+            var folders = Settings.Current.GetRecentFolders();
+            return
+            [
+                .. from folder in folders
+                  where Directory.Exists(folder)
+                        && !(Chat.Folder?.Equals(folder, PathComparison) ?? false)
+                        && !Chat.AddedFolders.Contains(folder)
+                  select folder
+            ];
+        }
+    }
+
+    // The same as the agent uses for the chat's folders, which isn't visible outside the agent.
+    private static readonly StringComparison PathComparison =
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+    private RenderFragment Row(string name, string? use, string path, bool canOpen, bool canRemove,
+        Action? onAdd = null, Action? onDelete = null) =>
         @<div @key="path" class="row">
             <div class="text">
                 <div class="name">@name@if (use is not null) {<span class="use">@use</span>}</div>
                 <div class="path">@path</div>
             </div>
+            @if (onAdd is not null)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.Add" Size="Size.Small" OnClick="onAdd"
+                               title="Add to this chat" aria-label="@($"Add {name} to this chat")" />
+            }
             <MudIconButton Icon="@Icons.Material.Outlined.FolderOpen" Size="Size.Small" Disabled="!canOpen"
                            OnClick="() => Open(path)" title="Open in the file manager" aria-label="@($"Open {name} in the file manager")" />
             @if (canRemove)
             {
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small"
                                OnClick="() => Remove(path)" title="Remove from this chat" aria-label="@($"Remove {name} from this chat")" />
+            }
+            @if (onDelete is not null)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small"
+                               OnClick="onDelete" title="Remove from the recent folders" aria-label="@($"Remove {name} from the recent folders")" />
             }
         </div>;
 
@@ -75,12 +121,31 @@
         _isChoosingFolder = true;
         try
         {
-            if (await FolderDialog.ShowAsync(Chat.Folder) is { } folder) Chat.AddFolder(folder);
+            var folder = await FolderDialog.ShowAsync(GetStartFolder());
+            if (folder is null) return;
+            Chat.AddFolder(folder);
+            // The recent folders are recorded even when the chat already had the folder.
+            Settings.Update(s => s.WithRecentFolder(folder));
         }
         finally
         {
             _isChoosingFolder = false;
         }
+    }
+
+    // The dialog opens at the newest recent folder that still exists, and else at the working folder.
+    private string? GetStartFolder()
+    {
+        if (Settings.Current.GetRecentFolders().FirstOrDefault(Directory.Exists) is { } recent) return recent;
+        return Chat.Folder;
+    }
+
+    // A recent folder goes straight to the chat, without the dialog. It also stays at the front of the
+    // recent ones, because using it again is what makes it recent.
+    private void AddRecent(string folder)
+    {
+        Chat.AddFolder(folder);
+        Settings.Update(s => s.WithRecentFolder(folder));
     }
 
     private void Remove(string folder)

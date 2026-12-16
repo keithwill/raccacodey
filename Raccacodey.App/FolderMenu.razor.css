@@ -51,6 +51,12 @@
     color: var(--mud-palette-text-secondary);
 }
 
+.heading {
+    margin: 0.5rem 0 0 0.5rem;
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
 .error {
     margin-top: 0.25rem;
     overflow-wrap: anywhere;

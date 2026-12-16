@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Raccacodey.Agent.Commands;
+using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
+using Raccacodey.Agent.Sessions;
 
 namespace Raccacodey.Agent.Storage;
 
@@ -16,17 +18,21 @@ namespace Raccacodey.Agent.Storage;
 /// <see cref="GetMaxRoundTrips"/>.</param>
 /// <param name="SummarizesLongChats">Whether a chat that has filled most of the model's context is summarized by
 /// itself, also in a subagent. True if the file doesn't have it.</param>
+/// <param name="RecentFolders">The folders chosen in the app, newest first. One that was edited in the file may
+/// not be a string. Null when there are none.</param>
 public sealed record AppSettings(
     ServerSettings? Server = null,
     PermissionSettings? Permissions = null,
     ShellKind? Shell = null,
     string? SystemPrompt = null,
     [property: JsonConverter(typeof(AnySizeInt32Converter))] int? MaxRoundTrips = null,
-    bool SummarizesLongChats = true)
+    bool SummarizesLongChats = true,
+    IReadOnlyList<string>? RecentFolders = null)
 {
     public const int DefaultMaxRoundTrips = 100;
     public const int LowestMaxRoundTrips = 1;
     public const int HighestMaxRoundTrips = 10_000;
+    public const int MaxRecentFolders = 8;
 
     /// <summary>The limit that counts. Not a property, because that would be saved too.</summary>
     public int GetMaxRoundTrips() =>
@@ -38,6 +44,21 @@ public sealed record AppSettings(
     {
         SystemPrompt = string.IsNullOrWhiteSpace(text) || text.Trim() == Chat.SystemPrompt.BuiltInText ? null : text.Trim(),
     };
+
+    /// <summary>The saved folders, without the repeated ones and the non-strings an edited file can have.
+    /// Not a property, because that would be saved too.</summary>
+    public IReadOnlyList<string> GetRecentFolders() =>
+        [.. (RecentFolders ?? []).OfType<string>().Distinct(StringComparer.FromComparison(WriteRules.PathComparison))];
+
+    /// <summary>Puts a folder at the front of the recent ones and keeps at most <see cref="MaxRecentFolders"/>
+    /// of them. The path is stored in its normalized form, so the same folder isn't listed twice.</summary>
+    public AppSettings WithRecentFolder(string folder) => this with
+    {
+        RecentFolders = [.. GetRecentFolders().Prepend(LiveChat.NormalizeFolder(folder)).Take(MaxRecentFolders)],
+    };
+
+    public AppSettings WithoutRecentFolder(string folder) =>
+        this with { RecentFolders = [.. GetRecentFolders().Where(saved => !saved.Equals(folder, WriteRules.PathComparison))] };
 }
 
 /// <summary>What the agent can do without asking. It applies to every chat.</summary>

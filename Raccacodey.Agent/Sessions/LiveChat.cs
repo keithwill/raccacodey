@@ -1387,7 +1387,7 @@ public sealed class LiveChat
         return line[..length].TrimEnd() + "…";
     }
 
-    private static string NormalizeFolder(string path)
+    internal static string NormalizeFolder(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
