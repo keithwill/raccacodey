@@ -19,7 +19,15 @@
         @foreach (var group in Chats.ChatsByFolder)
         {
             <div class="folder">
-                <div class="folder-heading" title="@(group.Folder ?? "Scratch folder")">@FolderName(group)</div>
+                <div class="folder-heading" title="@(group.Folder ?? "Scratch folder")">
+                    <span class="name">@FolderName(group)</span>
+                    @if (group.Folder is { } folder)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Add" Size="Size.Small"
+                                       OnClick="() => ShowAsync(Chats.Create(folder))"
+                                       title="@($"New chat in {folder}")" aria-label="@($"New chat in {folder}")" />
+                    }
+                </div>
                 @foreach (var item in group.Chats)
                 {
                     var isCurrent = item.Id == Chat.Id;

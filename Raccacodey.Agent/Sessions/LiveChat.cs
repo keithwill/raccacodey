@@ -96,6 +96,10 @@ public sealed class LiveChat
         _summarizer = CreateSummarizer();
     }
 
+    /// <summary>As above, but the chat starts in the given folder instead of its scratch folder.</summary>
+    internal LiveChat(ChatDependencies dependencies, string folder)
+        : this(dependencies) => _folder = NormalizeFolder(folder);
+
     /// <summary>A saved chat. Throws if the messages can't be used.</summary>
     internal LiveChat(ChatDependencies dependencies, SavedSession session, SavedChat chat)
     {

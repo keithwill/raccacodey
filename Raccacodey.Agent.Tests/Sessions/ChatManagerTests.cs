@@ -111,6 +111,30 @@ public class ChatManagerTests
         return (ChatManagerWith(sessions), sessions[0].Id, WriteRules.PathComparison);
     }
 
+    [Test]
+    public void NewChatsFolderIsItsWorkingFolder()
+    {
+        var manager = ChatManagerWith([]);
+
+        var chat = manager.Create("C:\\Work\\");
+        if (!OperatingSystem.IsWindows()) Assert.Ignore("The folder's path is resolved as Windows spells it.");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(chat.Folder, Is.EqualTo("C:\\Work"));
+            // Until the first message, it isn't on the list or on disk.
+            Assert.That(manager.Chats, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void NewChatWithoutFolderWorksInScratch()
+    {
+        var chat = ChatManagerWith([]).Create();
+
+        Assert.That(chat.Folder, Is.Null);
+    }
+
     /// <summary>As above, with the given times, oldest first, so a test can tell the order
     /// apart.</summary>
     private static ChatManager ChatManagerWithSessions(

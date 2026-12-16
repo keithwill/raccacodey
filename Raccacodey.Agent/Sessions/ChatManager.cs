@@ -111,9 +111,14 @@ public sealed class ChatManager
     public event Action? Changed;
 
     /// <summary>Starts a new chat. Nothing is saved until its first message.</summary>
-    public LiveChat Create()
+    public LiveChat Create() => Create(null);
+
+    /// <summary>Starts a new chat whose working folder is <paramref name="folder"/>, which takes the
+    /// place of the scratch folder until the chat has its first message. With no folder, it works in
+    /// its scratch folder. Nothing is saved until the first message.</summary>
+    public LiveChat Create(string? folder)
     {
-        var chat = new LiveChat(_dependencies);
+        var chat = folder is null ? new LiveChat(_dependencies) : new LiveChat(_dependencies, folder);
         chat.ListItemChanged += OnListItemChanged;
         lock (_gate) _open[chat.Id] = Task.FromResult<LiveChat?>(chat);
         return chat;
