@@ -26,6 +26,22 @@ nav {
     color: var(--mud-palette-text-secondary);
 }
 
+/* The name of a group's folder, above its chats. */
+.folder-heading {
+    margin: 0.5rem 0 0.125rem;
+    padding: 0 0.625rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+/* The first group needs no space above it. */
+.folder:first-child > .folder-heading {
+    margin-top: 0.125rem;
+}
+
 .item {
     display: flex;
     align-items: center;

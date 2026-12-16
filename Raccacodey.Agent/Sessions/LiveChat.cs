@@ -226,7 +226,13 @@ public sealed class LiveChat
 
     internal ChatListItem ListItem
     {
-        get { lock (_gate) return new ChatListItem(Id, GetTitle(), _updated, _isRunning, _question is not null); }
+        get
+        {
+            lock (_gate)
+            {
+                return new ChatListItem(Id, GetTitle(), _updated, _folder, _isRunning, _question is not null);
+            }
+        }
     }
 
     /// <summary>Sends a message, with any images. Does nothing if the text is blank and there are no images, or while

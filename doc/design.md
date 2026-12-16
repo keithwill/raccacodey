@@ -40,7 +40,7 @@ The agent uses git through `run_command`, like any other program.
 
 ## Sessions and folders
 
-A session is one chat plus its folders. Sessions are saved as they go and listed in a sidebar, whatever folders they use. They can be reopened, continued, renamed and deleted. A session keeps working while another is on screen.
+A session is one chat plus its folders. Sessions are saved as they go and listed in a sidebar, grouped by working folder, with the chats that use their scratch folder in a group of their own. Groups are ordered by their newest chat. They can be reopened, continued, renamed and deleted. A session keeps working while another is on screen.
 
 - **Reading** is allowed anywhere the user's account can read. There is no blocklist.
 - **Writing** is allowed in the session's folders and its scratch directory.

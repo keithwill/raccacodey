@@ -50,7 +50,8 @@ public sealed class ChatManager
         _dependencies = dependencies with { GetVision = server => GetVisionAsync(askVision, server) };
         _items = dependencies.Store.ReadSessions().ToDictionary(
             session => session.Id,
-            session => new ChatListItem(session.Id, session.Title, session.Updated, IsRunning: false, IsWaiting: false));
+            session => new ChatListItem(
+                session.Id, session.Title, session.Updated, session.Folder, IsRunning: false, IsWaiting: false));
     }
 
     /// <summary>Applies a change of the settings to the questions that are open. Returns at once.</summary>
@@ -78,6 +79,30 @@ public sealed class ChatManager
     public IReadOnlyList<ChatListItem> Chats
     {
         get { lock (_gate) return [.. _items.Values.OrderByDescending(item => item.Updated).ThenBy(item => item.Id)]; }
+    }
+
+    /// <summary>A snapshot of the list, grouped by working folder, newest group first. Chat with no
+    /// working folder is in one group of its own, which takes part in the ordering like the others.
+    /// Same list as <see cref="Chats"/>, so it changes when that does.</summary>
+    public IReadOnlyList<ChatFolderGroup> ChatsByFolder
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return
+                [
+                    .. _items.Values
+                        .GroupBy(
+                            item => item.Folder,
+                            new PathComparer(StringComparer.FromComparison(WriteRules.PathComparison)))
+                        .Select(group => new ChatFolderGroup(
+                            group.Key,
+                            [.. group.OrderByDescending(item => item.Updated).ThenBy(item => item.Id)]))
+                        .OrderByDescending(group => group.Chats[0].Updated),
+                ];
+            }
+        }
     }
 
     /// <summary>Raised on any thread after <see cref="Chats"/> has changed. Unlike
@@ -243,5 +268,14 @@ public sealed class ChatManager
             _items[chat.Id] = chat.ListItem;
         }
         Changed?.Invoke();
+    }
+
+    /// <summary>Groups folders the way the chat's folders are compared, so that two spellings of one
+    /// folder are one group.</summary>
+    private sealed class PathComparer(StringComparer inner) : IEqualityComparer<string?>
+    {
+        public bool Equals(string? x, string? y) => x is null ? y is null : inner.Equals(x, y);
+
+        public int GetHashCode(string? obj) => obj is null ? 0 : inner.GetHashCode(obj);
     }
 }

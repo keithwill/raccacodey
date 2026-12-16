@@ -12,7 +12,7 @@ namespace Raccacodey.Agent.Sessions;
 /// <summary>Reads and writes the folders of saved chats. Writes for the same chat must not overlap.
 /// Anything that fails throws, except that <see cref="ReadSessions"/> passes over a chat it can't
 /// read.</summary>
-public sealed class ChatStore
+public class ChatStore
 {
     /// <summary>Goes up when a change means that older files can't be read as they are.</summary>
     internal const int SchemaVersion = 1;
@@ -56,7 +56,7 @@ public sealed class ChatStore
 
     /// <summary>Every saved chat that can be read, in no particular order. The others stay on
     /// disk.</summary>
-    internal IReadOnlyList<SavedSession> ReadSessions()
+    internal virtual IReadOnlyList<SavedSession> ReadSessions()
     {
         if (!Directory.Exists(_paths.SessionsFolder)) return [];
 

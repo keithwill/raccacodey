@@ -16,25 +16,31 @@
         {
             <p class="no-chats">Your chats appear here once they have a message.</p>
         }
-        @foreach (var item in Chats.Chats)
+        @foreach (var group in Chats.ChatsByFolder)
         {
-            var isCurrent = item.Id == Chat.Id;
-            <div @key="item.Id" class="item @(isCurrent ? "current" : null)">
-                <button type="button" class="open" title="@item.Title" aria-current="@(isCurrent ? "true" : null)"
-                        @onclick="() => OpenAsync(item)">@item.Title</button>
-                @if (item.IsWaiting)
+            <div class="folder">
+                <div class="folder-heading" title="@(group.Folder ?? "Scratch folder")">@FolderName(group)</div>
+                @foreach (var item in group.Chats)
                 {
-                    <span class="waiting" role="img" title="Waiting for you" aria-label="Waiting for you">?</span>
+                    var isCurrent = item.Id == Chat.Id;
+                    <div @key="item.Id" class="item @(isCurrent ? "current" : null)">
+                        <button type="button" class="open" title="@item.Title" aria-current="@(isCurrent ? "true" : null)"
+                                @onclick="() => OpenAsync(item)">@item.Title</button>
+                        @if (item.IsWaiting)
+                        {
+                            <span class="waiting" role="img" title="Waiting for you" aria-label="Waiting for you">?</span>
+                        }
+                        else if (item.IsRunning)
+                        {
+                            <span class="running" role="img" title="Running" aria-label="Running"></span>
+                        }
+                        <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true" AriaLabel="@($"Menu of {item.Title}")"
+                                 AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                            <MudMenuItem Icon="@Icons.Material.Outlined.Edit" OnClick="() => RenameAsync(item)">Rename</MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Outlined.Delete" OnClick="() => DeleteAsync(item)">Delete</MudMenuItem>
+                        </MudMenu>
+                    </div>
                 }
-                else if (item.IsRunning)
-                {
-                    <span class="running" role="img" title="Running" aria-label="Running"></span>
-                }
-                <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true" AriaLabel="@($"Menu of {item.Title}")"
-                         AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
-                    <MudMenuItem Icon="@Icons.Material.Outlined.Edit" OnClick="() => RenameAsync(item)">Rename</MudMenuItem>
-                    <MudMenuItem Icon="@Icons.Material.Outlined.Delete" OnClick="() => DeleteAsync(item)">Delete</MudMenuItem>
-                </MudMenu>
             </div>
         }
     </nav>
@@ -133,6 +139,34 @@
 
     private void ShowUnreadable(ChatListItem item) =>
         Snackbar.Add($"“{item.Title}” can't be read, so it isn't listed any more. Its files are still there.", Severity.Error);
+
+    private string FolderName(ChatFolderGroup group) =>
+        group.Folder is { } folder ? ShortName(folder, Chats.ChatsByFolder) : "Scratch folder";
+
+    /// <summary>The leaf name of the folder, with the parent in front when two of the groups on the list
+    /// share it, so that they can be told apart.</summary>
+    private static string ShortName(string folder, IReadOnlyList<ChatFolderGroup> groups)
+    {
+        var trimmed = folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var leaf = Path.GetFileName(trimmed);
+        // A drive has no name.
+        if (leaf.Length == 0) return folder;
+
+        foreach (var group in groups)
+        {
+            if (group.Folder is null || group.Folder == folder) continue;
+            var other = group.Folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!string.Equals(Path.GetFileName(other), leaf, PathComparison)) continue;
+            if (Path.GetDirectoryName(other) is { Length: > 0 } parent && parent != other) return $"{Path.GetFileName(parent)}/{leaf}";
+        }
+        return leaf;
+    }
+
+    // The same as the agent uses for the chat's folders, which isn't visible outside the agent.
+    private static readonly StringComparison PathComparison =
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
 
     public void Dispose() => Chats.Changed -= OnChatsChanged;
 }
