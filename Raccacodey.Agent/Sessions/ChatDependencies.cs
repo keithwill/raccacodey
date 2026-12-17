@@ -1,3 +1,4 @@
+using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Processes;
@@ -12,8 +13,10 @@ namespace Raccacodey.Agent.Sessions;
 /// <param name="GetContextSize">Returns null when the server doesn't say, and doesn't throw.</param>
 /// <param name="GetVision">Whether the server's model takes images. Returns null when the server doesn't say, and
 /// doesn't throw.</param>
+/// <param name="ReadInstructions">The instructions file of a folder, such as <c>AGENTS.md</c>, for the system
+/// prompt. Empty when there is none. <see cref="SystemPrompt.ReadInstructions"/> reads them from the disk.</param>
 internal sealed record ChatDependencies(
-    ChatStore Store,
+    IChatStore Store,
     ToolSet Tools,
     ShellResolver Shells,
     ProcessManager Processes,
@@ -21,7 +24,8 @@ internal sealed record ChatDependencies(
     Action<Func<AppSettings, AppSettings>> UpdateSettings,
     Func<ServerSettings, IChatCompletionClient> CreateClient,
     Func<ServerSettings, Task<int?>> GetContextSize,
-    Func<ServerSettings, Task<bool?>> GetVision)
+    Func<ServerSettings, Task<bool?>> GetVision,
+    Func<string, string> ReadInstructions)
 {
     /// <summary>Held by the chat that is changing a file, so that no two do at once.</summary>
     public SemaphoreSlim FileGate { get; } = new(1, 1);

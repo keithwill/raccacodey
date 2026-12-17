@@ -1,8 +1,7 @@
 using System.Text.Json;
 using Raccacodey.Agent.Chat;
-using Raccacodey.Agent.Commands;
 
-namespace Raccacodey.Agent.IntegrationTests.Subagents;
+namespace Raccacodey.Agent.Tests.Subagents;
 
 /// <summary>What a subagent is told, and which tools it has.</summary>
 public class SubagentPromptTests : SubagentTests
@@ -23,14 +22,14 @@ public class SubagentPromptTests : SubagentTests
     public async Task Paragraph_ComesAfterTheBuiltInTextOrTheUsersOwn(string? text)
     {
         Chats.Settings = Chats.Settings with { SystemPrompt = text };
-        Work.WriteFile("AGENTS.md", "Use tabs.");
-        Chat.AddFolder(Outside.Path);
+        Instructions[Work] = "Use tabs.";
+        Chat.AddFolder(Outside);
         CallResult();
 
         await RunAsync();
 
-        var shell = new ShellResolver().Resolve(null).Name;
-        var expected = SystemPrompt.Build(text, Work.Path, [Outside.Path], Chat.ScratchFolder, shell);
+        var shell = Chats.Shells.Resolve(null).Name;
+        var expected = SystemPrompt.Build(text, Work, [Outside], Chat.ScratchFolder, shell, folder => Instructions[folder]);
         var start = text?.Trim() ?? SystemPrompt.BuiltInText;
         Assert.That(expected, Does.StartWith($"{start}\n\n{ParagraphOfTheChat}\n\nWorking folder: ").And.EndsWith("\n\nUse tabs."));
         foreach (var request in Main.Requests) Assert.That(request.Messages[0].Content, Is.EqualTo(expected));
@@ -42,12 +41,12 @@ public class SubagentPromptTests : SubagentTests
     public async Task FolderThatWasAddedSince_IsInThePromptOfTheSubagent()
     {
         await SendAsync("one");
-        Chat.AddFolder(Outside.Path);
+        Chat.AddFolder(Outside);
         CallResult();
 
         await RunAsync();
 
-        Assert.That(Sub.Requests[0].Messages[0].Content, Does.Contain($"You can also write in:\n- {Slashes(Outside.Path)}\n"));
+        Assert.That(Sub.Requests[0].Messages[0].Content, Does.Contain($"You can also write in:\n- {Slashes(Outside)}\n"));
         Assert.That(Main.Requests[^1].Messages[0].Content, Does.Not.Contain("You can also write in"));
     }
 

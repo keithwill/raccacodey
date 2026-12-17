@@ -4,6 +4,7 @@ using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Processes;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
+using Raccacodey.Agent.Tests.Sessions;
 using Raccacodey.Agent.IntegrationTests.Storage;
 using Raccacodey.Agent.Tools;
 
@@ -22,7 +23,7 @@ public class ChatSummaryFactsTests
     [SetUp]
     public void SetUp()
     {
-        _chats = new TestChats();
+        _chats = DiskChats.Create();
         _work = new TemporaryFolder();
         _chats.Tools =
         [

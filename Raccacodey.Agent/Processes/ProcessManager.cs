@@ -34,10 +34,18 @@ public sealed class ProcessManager
     private bool _isClosed;
 
     public ProcessManager(AppPaths paths)
+        : this(paths, deletesOldOutput: true)
+    {
+    }
+
+    /// <summary>For tests, which can leave the disk alone when they start no process.</summary>
+    /// <param name="deletesOldOutput">Whether to empty the folder with the output of the last run's
+    /// processes.</param>
+    internal ProcessManager(AppPaths paths, bool deletesOldOutput)
     {
         ArgumentNullException.ThrowIfNull(paths);
         _paths = paths;
-        DeleteOldOutput();
+        if (deletesOldOutput) DeleteOldOutput();
     }
 
     /// <summary>A snapshot of the list: first those that are running or left running, and the newest of each

@@ -1,13 +1,12 @@
-using System.Text.Json;
 using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tests.Chat;
 using Raccacodey.Agent.Tools;
-using static Raccacodey.Agent.IntegrationTests.Sessions.TestChats;
+using static Raccacodey.Agent.Tests.Sessions.TestChats;
 
-namespace Raccacodey.Agent.IntegrationTests.Sessions;
+namespace Raccacodey.Agent.Tests.Sessions;
 
 /// <summary>A chat that is summarized by itself, or with the button, and what it keeps of that.</summary>
 public class ChatSummaryTests
@@ -17,13 +16,15 @@ public class ChatSummaryTests
     private const int Size = 4000;
     private static readonly string Big = new('x', 11_600);
 
+    private MemoryChatStore _store = null!;
     private TestChats _chats = null!;
     private LiveChat _chat = null!;
 
     [SetUp]
     public void SetUp()
     {
-        _chats = new TestChats();
+        _store = new MemoryChatStore();
+        _chats = new TestChats(_store);
         _chats.Settings = new AppSettings(new ServerSettings("http://localhost/v1", ContextSize: Size));
         _chat = _chats.Manager.Create();
     }
@@ -74,9 +75,9 @@ public class ChatSummaryTests
             {
                 saved = _chats.Store.ReadChat(_chat.Id);
             }
-            catch (IOException)
+            catch (FileNotFoundException)
             {
-                // Not saved yet, or being saved.
+                // Not saved yet.
                 return;
             }
             var isSummarized = saved.Messages[1].Content.StartsWith(HistoryCut.SummaryHeading, StringComparison.Ordinal);
@@ -104,7 +105,7 @@ public class ChatSummaryTests
             Assert.That(Describe(_chats.Llm.Requests[3])[2..],
                 Is.EqualTo(new[] { "Assistant: ", "Tool: read_file ok" }));
             Assert.That(violations, Is.Empty);
-            Assert.That(File.ReadAllText(_chats.Paths.ChatFile(_chat.Id)), Does.Contain("\"kind\": \"summary\""));
+            Assert.That(_store.ChatJson(_chat.Id), Does.Contain("\"kind\": \"summary\""));
         });
 
         // After a restart, the summary is still there, and the model has it.
@@ -370,7 +371,7 @@ public class ChatSummaryTests
     {
         _chats.Llm.EnqueueText("ok");
         await _chat.SendAsync("hi");
-        File.WriteAllText(_chats.Paths.ChatFile(_chat.Id), """
+        _store.WriteChat(_chat.Id, ChatStore.DeserializeChat("""
             {
               "schemaVersion": 1,
               "messages": [
@@ -383,7 +384,7 @@ public class ChatSummaryTests
                 { "userMessage": "two", "status": "completed", "items": [{ "kind": "text", "text": "b" }] }
               ]
             }
-            """);
+            """, _ => null));
         _chats.Reload();
         var loaded = await _chats.OpenAsync(_chat.Id);
         Assert.That(loaded.CanSummarize, Is.True);

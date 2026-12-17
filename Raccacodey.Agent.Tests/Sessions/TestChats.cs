@@ -1,36 +1,67 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Processes;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tests.Chat;
-using Raccacodey.Agent.Tests.Sessions;
-using Raccacodey.Agent.IntegrationTests.Storage;
 using Raccacodey.Agent.Tools;
 
-namespace Raccacodey.Agent.IntegrationTests.Sessions;
+namespace Raccacodey.Agent.Tests.Sessions;
 
-/// <summary>A <see cref="ChatManager"/> on a temporary data folder, with scripted replies.</summary>
+/// <summary>A <see cref="ChatManager"/> with scripted replies. By default its chats are kept in a
+/// <see cref="MemoryChatStore"/>, with one shell that is never run and no instructions, so nothing touches the
+/// disk. The integration tests make one on a temporary data folder, with the real ones.</summary>
 internal sealed class TestChats : IAsyncDisposable
 {
-    private readonly TemporaryFolder _folder = new();
+    private readonly Func<AppPaths, ProcessManager> _newProcesses;
+    private readonly Func<string, string> _readInstructions;
+    private readonly IDisposable? _owned;
     private readonly List<ChatManager> _managers = [];
     private readonly List<ProcessManager> _processManagers = [];
     private readonly ConcurrentDictionary<string, FakeChatCompletionClient> _clients = new();
     private readonly ConcurrentDictionary<string, FakeChatCompletionClient> _bySystemPrompt = new();
 
-    public TestChats()
+    public TestChats() : this(new MemoryChatStore())
     {
-        Paths = new AppPaths(_folder.Path);
-        Store = new ChatStore(Paths);
-        Processes = new ProcessManager(Paths);
+    }
+
+    /// <param name="readInstructions">The instructions for a working folder, or "". None if this is null.</param>
+    public TestChats(MemoryChatStore store, Func<string, string>? readInstructions = null)
+        : this(
+            store.Paths,
+            store,
+            new ShellResolver([new Shell(ShellKind.Pwsh, "PowerShell 7", "pwsh")]),
+            paths => new ProcessManager(paths, deletesOldOutput: false),
+            readInstructions ?? (_ => ""))
+    {
+    }
+
+    /// <param name="newProcesses">Makes the process manager for each <see cref="ChatManager"/>.</param>
+    /// <param name="readInstructions">The instructions for a working folder, or "".</param>
+    /// <param name="owned">Disposed last, such as the data folder.</param>
+    public TestChats(
+        AppPaths paths,
+        IChatStore store,
+        ShellResolver shells,
+        Func<AppPaths, ProcessManager> newProcesses,
+        Func<string, string> readInstructions,
+        IDisposable? owned = null)
+    {
+        Paths = paths;
+        Store = store;
+        Shells = shells;
+        _newProcesses = newProcesses;
+        _readInstructions = readInstructions;
+        _owned = owned;
+        Processes = newProcesses(Paths);
         Manager = Reload();
     }
 
     public AppPaths Paths { get; }
-    public ChatStore Store { get; }
+    public IChatStore Store { get; }
     public ChatManager Manager { get; private set; }
 
     /// <summary>The processes of the chats. <see cref="Reload"/> makes a new one, and those of the old one go
@@ -61,7 +92,7 @@ internal sealed class TestChats : IAsyncDisposable
     public Exception? SettingsFailure { get; set; }
 
     /// <summary>A change only counts after <see cref="Reload"/>.</summary>
-    public ShellResolver Shells { get; set; } = new();
+    public ShellResolver Shells { get; set; }
 
     public ConcurrentQueue<ServerSettings> ServersUsed { get; } = [];
     public Func<ServerSettings, Task<int?>> ContextSize { get; set; } = _ => Task.FromResult<int?>(null);
@@ -75,7 +106,7 @@ internal sealed class TestChats : IAsyncDisposable
     /// as when the app has crashed.</summary>
     public ChatManager Reload(TimeSpan? stopTimeout = null)
     {
-        Processes = new ProcessManager(Paths);
+        Processes = _newProcesses(Paths);
         _processManagers.Add(Processes);
         Manager = new ChatManager(new ChatDependencies(
             Store,
@@ -94,7 +125,8 @@ internal sealed class TestChats : IAsyncDisposable
                 return new RoutingClient(this);
             },
             server => ContextSize(server),
-            server => Vision(server)))
+            server => Vision(server),
+            _readInstructions))
         {
             StopTimeout = stopTimeout ?? TimeSpan.FromSeconds(30),
         };
@@ -113,7 +145,7 @@ internal sealed class TestChats : IAsyncDisposable
     {
         foreach (var manager in _managers) await manager.StopAllAsync();
         foreach (var processes in _processManagers) await processes.StopAllAsync();
-        _folder.Dispose();
+        _owned?.Dispose();
     }
 
     /// <summary>Waits until something that happens on another thread has happened.</summary>

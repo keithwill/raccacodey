@@ -4,19 +4,21 @@ using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tests.Chat;
 using Raccacodey.Agent.Tools;
-using static Raccacodey.Agent.IntegrationTests.Sessions.TestChats;
+using static Raccacodey.Agent.Tests.Sessions.TestChats;
 
-namespace Raccacodey.Agent.IntegrationTests.Sessions;
+namespace Raccacodey.Agent.Tests.Sessions;
 
 public class LiveChatTests
 {
+    private MemoryChatStore _store = null!;
     private TestChats _chats = null!;
     private LiveChat _chat = null!;
 
     [SetUp]
     public void SetUp()
     {
-        _chats = new TestChats();
+        _store = new MemoryChatStore();
+        _chats = new TestChats(_store);
         _chat = _chats.Manager.Create();
     }
 
@@ -35,7 +37,9 @@ public class LiveChatTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(Directory.EnumerateFileSystemEntries(_chats.Paths.Root), Is.Empty);
+            Assert.That(_store.SessionJson(_chat.Id), Is.Null);
+            Assert.That(_store.ChatJson(_chat.Id), Is.Null);
+            Assert.That(_store.ScratchFoldersCreated, Is.Empty);
             Assert.That(_chats.Manager.Chats, Is.Empty);
             Assert.That(_chat.HasStarted, Is.False);
             Assert.That(_chat.ContextTokens, Is.Zero);
@@ -94,7 +98,7 @@ public class LiveChatTests
     {
         _chats.Llm.EnqueueToolCall("c1", "read_file", "{}").EnqueueText("ok")
             .EnqueueToolCall("c1", "read_file", "{}").EnqueueText("ok");
-        var chosen = Directory.CreateDirectory(Path.Combine(_chats.Paths.Root, "project")).FullName;
+        var chosen = Path.Combine(_chats.Paths.Root, "project");
         var other = _chats.Manager.Create();
         other.AddFolder(chosen + Path.DirectorySeparatorChar);
 
@@ -105,8 +109,7 @@ public class LiveChatTests
         Assert.Multiple(() =>
         {
             Assert.That(_chat.ScratchFolder, Is.EqualTo(scratch));
-            Assert.That(Directory.Exists(scratch), Is.True);
-            Assert.That(Directory.Exists(other.ScratchFolder), Is.True);
+            Assert.That(_store.ScratchFoldersCreated, Is.EqualTo(new[] { _chat.Id, other.Id }));
             Assert.That(_chat.Folder, Is.Null);
             Assert.That(other.Folder, Is.EqualTo(chosen));
             Assert.That(_chats.Tool.Invocations.Select(call => call.Context.WorkingFolder),
@@ -396,20 +399,19 @@ public class LiveChatTests
     [Test]
     public async Task FailedSave_IsShownAndDoesNotStopTheTurn()
     {
-        // A folder in the temporary file's place makes writing fail.
-        var blocker = Directory.CreateDirectory(_chats.Paths.ChatFile(_chat.Id) + ".tmp");
+        _store.WriteChatFailure = new IOException("The disk is full.");
         _chats.Llm.EnqueueText("hello").EnqueueText("again");
 
         await _chat.SendAsync("hi");
 
         Assert.That(_chat.Turns[0].Status, Is.EqualTo(TurnStatus.Completed));
-        Assert.That(_chat.SaveError, Does.StartWith("This chat couldn't be saved: "));
+        Assert.That(_chat.SaveError, Is.EqualTo("This chat couldn't be saved: The disk is full."));
 
         // This only saves the title, so the messages still aren't on disk.
         _chat.Rename("Name");
         Assert.That(_chat.SaveError, Is.Not.Null);
 
-        blocker.Delete();
+        _store.WriteChatFailure = null;
         await _chat.SendAsync("more");
         Assert.That(_chat.SaveError, Is.Null);
         _chats.Reload();

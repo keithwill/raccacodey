@@ -12,7 +12,7 @@ namespace Raccacodey.Agent.Sessions;
 /// <summary>Reads and writes the folders of saved chats. Writes for the same chat must not overlap.
 /// Anything that fails throws, except that <see cref="ReadSessions"/> passes over a chat it can't
 /// read.</summary>
-public class ChatStore
+public class ChatStore : IChatStore
 {
     /// <summary>Goes up when a change means that older files can't be read as they are.</summary>
     internal const int SchemaVersion = 1;
@@ -54,6 +54,8 @@ public class ChatStore
 
     internal string GetBackupsFolder(Guid id) => _paths.BackupsFolder(id);
 
+    internal void CreateScratchFolder(Guid id) => Directory.CreateDirectory(_paths.ScratchFolder(id));
+
     /// <summary>Every saved chat that can be read, in no particular order. The others stay on
     /// disk.</summary>
     internal virtual IReadOnlyList<SavedSession> ReadSessions()
@@ -78,7 +80,7 @@ public class ChatStore
 
     internal SavedSession ReadSession(Guid id)
     {
-        var session = Read<SavedSession>(_paths.SessionFile(id));
+        var session = DeserializeSession(File.ReadAllText(_paths.SessionFile(id)));
         if (session.SchemaVersion != SchemaVersion) throw UnknownVersion(session.SchemaVersion);
         if (session.Id != id) throw new InvalidDataException("The session has another chat's id.");
         return session;
@@ -97,7 +99,15 @@ public class ChatStore
     }
 
     internal void WriteSession(SavedSession session) =>
-        AtomicFile.WriteAllText(_paths.SessionFile(session.Id), JsonSerializer.Serialize(session, JsonOptions));
+        AtomicFile.WriteAllText(_paths.SessionFile(session.Id), SerializeSession(session));
+
+    /// <summary>What <c>session.json</c> holds.</summary>
+    internal static string SerializeSession(SavedSession session) => JsonSerializer.Serialize(session, JsonOptions);
+
+    /// <summary>Reads what <see cref="SerializeSession"/> wrote, without checking its version or id.</summary>
+    internal static SavedSession DeserializeSession(string json) =>
+        JsonSerializer.Deserialize<SavedSession>(json, JsonOptions)
+            ?? throw new InvalidDataException("session.json holds only null.");
 
     /// <summary>Writes the files of new images first, so that <c>chat.json</c> never names one that isn't
     /// there.</summary>
@@ -171,6 +181,29 @@ public class ChatStore
         folder.Delete(recursive: true);
     }
 
+    // Explicit, because the members above are internal and an interface's can only be implemented by public ones.
+    string IChatStore.DataFolder => DataFolder;
+
+    string IChatStore.GetScratchFolder(Guid id) => GetScratchFolder(id);
+
+    string IChatStore.GetBackupsFolder(Guid id) => GetBackupsFolder(id);
+
+    void IChatStore.CreateScratchFolder(Guid id) => CreateScratchFolder(id);
+
+    IReadOnlyList<SavedSession> IChatStore.ReadSessions() => ReadSessions();
+
+    SavedSession IChatStore.ReadSession(Guid id) => ReadSession(id);
+
+    SavedChat IChatStore.ReadChat(Guid id) => ReadChat(id);
+
+    void IChatStore.WriteSession(SavedSession session) => WriteSession(session);
+
+    void IChatStore.WriteChat(Guid id, SavedChat chat) => WriteChat(id, chat);
+
+    bool IChatStore.HasScratchFiles(Guid id) => HasScratchFiles(id);
+
+    void IChatStore.Delete(Guid id) => Delete(id);
+
     /// <summary>Removes links and clears the read-only attribute, at any depth. On Windows, deleting a
     /// folder fails on junctions and on read-only files, such as those of a Git repository.</summary>
     private static void RemoveObstacles(DirectoryInfo folder)
@@ -196,7 +229,7 @@ public class ChatStore
     }
 
     // Those of the turns of subagents aren't looked at, because their message is a prompt, which has none.
-    private static IEnumerable<ChatImage> ImagesOf(SavedChat chat) =>
+    internal static IEnumerable<ChatImage> ImagesOf(SavedChat chat) =>
         chat.Messages.SelectMany(message => message.Images ?? [])
             .Concat(chat.Turns.SelectMany(turn => turn.Images ?? []));
 
@@ -238,10 +271,6 @@ public class ChatStore
             ],
         };
     }
-
-    private static T Read<T>(string path) where T : class =>
-        JsonSerializer.Deserialize<T>(File.ReadAllText(path), JsonOptions)
-            ?? throw new InvalidDataException($"{Path.GetFileName(path)} holds only null.");
 
     private static InvalidDataException UnknownVersion(int version) =>
         new($"This version of Raccacodey can't read schema version {version}.");

@@ -37,9 +37,17 @@ public static class SystemPrompt
     /// <param name="isSubagent">Whether this is for a subagent, which is then told what that means.</param>
     public static string Build(
         string? text, string workingFolder, IReadOnlyList<string> otherFolders, string scratchFolder, string shell,
-        bool isSubagent = false)
+        bool isSubagent = false) =>
+        Build(text, workingFolder, otherFolders, scratchFolder, shell, ReadInstructions, isSubagent);
+
+    /// <summary>Like the other, but with the instructions from <paramref name="readInstructions"/>, which gets
+    /// the working folder and returns the text to include, or an empty one.</summary>
+    internal static string Build(
+        string? text, string workingFolder, IReadOnlyList<string> otherFolders, string scratchFolder, string shell,
+        Func<string, string> readInstructions, bool isSubagent = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workingFolder);
+        ArgumentNullException.ThrowIfNull(readInstructions);
         ArgumentNullException.ThrowIfNull(otherFolders);
         ArgumentException.ThrowIfNullOrWhiteSpace(scratchFolder);
         ArgumentException.ThrowIfNullOrWhiteSpace(shell);
@@ -59,13 +67,15 @@ public static class SystemPrompt
             sections.Add($"Put temporary files in: {ToolPaths.ToForwardSlashes(scratchFolder)}");
         sections.Add($"Commands run in: {shell}");
 
-        var instructions = ReadInstructions(workingFolder);
+        var instructions = readInstructions(workingFolder);
         if (instructions.Length > 0) sections.Add(instructions);
 
         return string.Join("\n\n", sections);
     }
 
-    private static string ReadInstructions(string folder) =>
+    /// <summary>The first of the folder's <see cref="InstructionsFiles"/> that isn't missing, blank or impossible
+    /// to read, or an empty text.</summary>
+    internal static string ReadInstructions(string folder) =>
         InstructionsFiles.SelectMany(name => FindFiles(folder, name)).Select(ReadInstructionsFile)
             .FirstOrDefault(text => text.Length > 0) ?? "";
 

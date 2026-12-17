@@ -4,10 +4,11 @@ using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Processes;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
+using Raccacodey.Agent.Tests.Sessions;
 using Raccacodey.Agent.IntegrationTests.Commands;
 using Raccacodey.Agent.IntegrationTests.Storage;
 using Raccacodey.Agent.Tools;
-using static Raccacodey.Agent.IntegrationTests.Sessions.TestChats;
+using static Raccacodey.Agent.Tests.Sessions.TestChats;
 
 namespace Raccacodey.Agent.IntegrationTests.Sessions;
 
@@ -39,7 +40,7 @@ public class ChatProcessTests
     [SetUp]
     public void SetUp()
     {
-        _chats = new TestChats();
+        _chats = DiskChats.Create();
         _work = new TemporaryFolder();
         UseWaitTime(TimeSpan.FromMilliseconds(50));
     }

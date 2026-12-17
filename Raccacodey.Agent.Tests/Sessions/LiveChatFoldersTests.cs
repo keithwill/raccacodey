@@ -2,25 +2,28 @@ using System.Text.Json;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Tests.Chat;
-using static Raccacodey.Agent.IntegrationTests.Sessions.TestChats;
+using static Raccacodey.Agent.Tests.Sessions.TestChats;
 
-namespace Raccacodey.Agent.IntegrationTests.Sessions;
+namespace Raccacodey.Agent.Tests.Sessions;
 
-/// <summary>The folders of a chat, and the notes that tell the model about them.</summary>
-public class ChatFoldersTests
+/// <summary>The folders of a chat, and the notes that tell the model about them. <see cref="ChatFoldersTests"/> has
+/// those of <see cref="ChatFolders"/> alone.</summary>
+public class LiveChatFoldersTests
 {
     // They don't need to exist.
     private static readonly string Game = Path.Combine(Path.GetTempPath(), "raccacodey-test", "game");
     private static readonly string Assets = Path.Combine(Path.GetTempPath(), "raccacodey-test", "assets");
     private static readonly string Docs = Path.Combine(Path.GetTempPath(), "raccacodey-test", "docs");
 
+    private MemoryChatStore _store = null!;
     private TestChats _chats = null!;
     private LiveChat _chat = null!;
 
     [SetUp]
     public void SetUp()
     {
-        _chats = new TestChats();
+        _store = new MemoryChatStore();
+        _chats = new TestChats(_store);
         _chat = _chats.Manager.Create();
     }
 
@@ -205,20 +208,19 @@ public class ChatFoldersTests
     }
 
     [Test]
-    public async Task SentNotes_StayOnDiskUntilTheMessageIsThere()
+    public async Task SentNotes_AreKeptUntilTheMessageIsSaved()
     {
         _chats.Llm.EnqueueText("a").EnqueueText("b").EnqueueText("c");
         await _chat.SendAsync("one");
         _chat.AddFolder(Game);
-        // A folder in the temporary file's place makes writing fail.
-        var blocker = Directory.CreateDirectory(_chats.Paths.ChatFile(_chat.Id) + ".tmp");
+        _store.WriteChatFailure = new IOException("The disk is full.");
         await _chat.SendAsync("two");
 
         // This saves only session.json.
         _chat.Rename("Name");
         Assert.That(SavedNotes(), Has.Length.EqualTo(1));
 
-        blocker.Delete();
+        _store.WriteChatFailure = null;
         await _chat.SendAsync("three");
         Assert.That(SavedNotes(), Is.Null);
         Assert.That(Describe(_chats.Llm.Requests[2])[^1], Is.EqualTo("User: three"));
@@ -230,7 +232,7 @@ public class ChatFoldersTests
         _chats.Llm.EnqueueText("a").EnqueueText("b");
         _chat.AddFolder(Game);
         await _chat.SendAsync("one");
-        File.WriteAllText(_chats.Paths.SessionFile(_chat.Id), $$"""
+        _store.WriteSession(ChatStore.DeserializeSession($$"""
             {
               "schemaVersion": 1,
               "id": "{{_chat.Id}}",
@@ -239,7 +241,7 @@ public class ChatFoldersTests
               "updated": "2026-12-10T09:01:00+00:00",
               "folder": {{JsonSerializer.Serialize(Game)}}
             }
-            """);
+            """));
 
         _chats.Reload();
         var loaded = await _chats.OpenAsync(_chat.Id);

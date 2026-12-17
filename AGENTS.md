@@ -43,9 +43,11 @@ The engine makes its internals visible to both test projects.
 
 ## Tests
 
-A unit test uses no files or folders, processes, console, network or windows, and doesn't
-wait for time to pass. Anything that does is an integration test. A fake that waits until
-it is cancelled is fine. Working with paths as text is fine too.
+A unit test uses no files or folders, processes, console, network or windows, and never
+waits for a fixed time, such as `Task.Delay(20)` to see that nothing happens. Anything that
+does is an integration test. A unit test may wait for something that another thread makes
+true, as `TestChats.UntilAsync` does, if the wait ends as soon as it happens. A fake that
+waits until it is cancelled is fine. Working with paths as text is fine too.
 
 There are two levels:
 
@@ -62,6 +64,22 @@ dotnet test Raccacodey.Agent.IntegrationTests
 ```
 
 Some of them open windows on the desktop, so expect them to flash up while it runs.
+
+**The unit tests must stay in seconds**: at most 8 ms each in the duration `dotnet test`
+reports, which comes to 9.2 s for the 1,156 there are today. If they go over, look at the
+slowest before going on. A test that can't fit stays an integration test. A failing
+`UntilAsync` waits 30 s before it fails, which shows in the duration.
+
+**Chats run without the disk** on `TestChats` in the unit project, which keeps them in a
+`MemoryChatStore`. That holds them as the JSON `ChatStore` would write, so a reload goes
+through the same JSON as on disk, and it can be told to fail a write. The seams it uses are
+`IChatStore`, `new ProcessManager(paths, deletesOldOutput: false)`, `new ShellResolver(shells)`
+and the function in `ChatDependencies` that reads a folder's instructions. In the integration
+project, `DiskChats.Create()` makes a `TestChats` on a temporary data folder with the real
+ones. Questions about writes and edits come from `FileChanger`, which resolves paths on the
+disk, so tests of those are integration tests, and a unit test can only raise a question
+about a command. A test class split between the projects has the same name in both, and its
+summary says what the other half has.
 
 ## Data folder
 

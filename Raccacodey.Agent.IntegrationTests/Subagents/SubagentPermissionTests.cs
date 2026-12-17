@@ -4,7 +4,7 @@ using Raccacodey.Agent.Processes;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tests.Chat;
-using static Raccacodey.Agent.IntegrationTests.Sessions.TestChats;
+using static Raccacodey.Agent.Tests.Sessions.TestChats;
 
 namespace Raccacodey.Agent.IntegrationTests.Subagents;
 

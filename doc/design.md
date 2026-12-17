@@ -39,7 +39,7 @@ Raccacodey began as a trimmed copy of parts of [yamca](https://github.com/keithw
 |---|---|
 | `Raccacodey.Agent` | The engine: agent loop, LLM client, tools, permissions, sessions, storage. No UI. |
 | `Raccacodey.App` | Blazor components and the PhotinoX window. Produces the executable. |
-| `Raccacodey.Agent.Tests` | NUnit unit tests for the engine, without files, processes or waiting. |
+| `Raccacodey.Agent.Tests` | NUnit unit tests for the engine, without files, processes or waits of a fixed time. |
 | `Raccacodey.Agent.IntegrationTests` | NUnit tests with real files, shells and processes. `dotnet test` only runs them when the project is named. |
 
 .NET 10, with `PhotinoX.Blazor` and MudBlazor.
@@ -62,6 +62,14 @@ A session is one chat plus its folders. Sessions are saved as they go and listed
 - **The working folder** is the first folder added before the first message. Relative paths, searches and commands start there. With no folders, it is the scratch directory, so a general request needs no setup. It is part of the system prompt, so it doesn't change once the chat has started.
 - **Folders can be added and removed at any time**, also while a turn runs. Only the working folder is fixed once the chat has started. The next message to the model starts with a note about each change, so the system prompt and the server's prompt cache stay as they were.
 - **Recent folders**: the folder menu lists the last 8 folders chosen in the app, newest first, so a chat's folder can be added without the dialog. They are kept in `settings.json`, and the folder dialog opens at the newest one that still exists.
+
+### In the code
+
+`ChatManager` keeps the open sessions, each a `LiveChat` in `Raccacodey.Agent/Sessions`. The parts of a chat that have state of their own are classes that own it: `ChatSubagent` (see [Subagent](subagent.md#in-the-code)), `ChatQuestions` for the question a tool waits for, and `ChatSaver`, which writes the chat through an `IChatStore`. `TurnRun` is what a run of the chat and the subagents in it share.
+
+- **One lock for the chat and its parts.** `LiveChat.Interrupt` pauses the subagent and takes the open question away in one go, and a question checks the subagent's pause before it is shown, so that a pause and a new question can't cross. `ChatSubagent` and `ChatQuestions` therefore take the chat's lock rather than one of their own, which would need an order between them.
+- **Saving has the only other lock**, because writes of the same file must not overlap. It is taken before the chat's. `ChatSaver` takes what it saves in one go under the chat's lock, and writes without holding it.
+- **The store is an interface** so that chats can run without the disk in the unit tests. `ChatStore` keeps them on the disk, and also makes the scratch folder before each run.
 
 ## Tools
 

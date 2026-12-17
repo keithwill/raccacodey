@@ -1,8 +1,9 @@
 using System.Text.Json.Nodes;
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Sessions;
+using Raccacodey.Agent.Tests.Sessions;
 using Raccacodey.Agent.IntegrationTests.Storage;
-using static Raccacodey.Agent.IntegrationTests.Sessions.TestChats;
+using static Raccacodey.Agent.Tests.Sessions.TestChats;
 
 namespace Raccacodey.Agent.IntegrationTests.Sessions;
 
@@ -23,7 +24,8 @@ public class ChatShellTests
     {
         _programs = new TemporaryFolder();
         _programs.WriteFile(OperatingSystem.IsWindows() ? "pwsh.exe" : "pwsh", "");
-        _chats = new TestChats { Shells = new ShellResolver(new InterpreterResolver(_programs.Path)) };
+        _chats = DiskChats.Create();
+        _chats.Shells = new ShellResolver(new InterpreterResolver(_programs.Path));
         _pwsh = _chats.Shells.Resolve(ShellKind.Pwsh);
         _other = _chats.Shells.Resolve(OperatingSystem.IsWindows() ? ShellKind.WindowsPowerShell : ShellKind.Sh);
         _chats.Reload();

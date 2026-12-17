@@ -44,3 +44,9 @@ The main model waits for its subagent, but the user can send a message meanwhile
 - **Which files the subagent changed, and which background processes it left running.** The app adds this, so it doesn't depend on the subagent.
 - If the turn ends or the app is closed while there is a subagent, there is no result to say this in. The next message then starts with a note. Continue and Try again don't send it, only the next message does, as for all notes.
 - A folder that the user added in a question of the subagent, with a note too.
+
+## In the code
+
+The subagent of a chat is a `ChatSubagent`, in `Raccacodey.Agent/Subagents`, from its start until the main model has been told how it ended. It owns the subagent that is running and the texts the main model gets about it, and reaches its chat through `ISubagentHost`. The tools `run_subagent` and `stop_subagent` call it while the run waits for them.
+
+It has no lock of its own, but takes the chat's, because a message that [interrupts](#interrupting) it also takes the open question away in the same step. [The design](design.md#in-the-code) says why.

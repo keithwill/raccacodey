@@ -3,16 +3,21 @@ namespace Raccacodey.Agent.Commands;
 /// <summary>Finds the shells that can run commands. It looks for them once.</summary>
 public sealed class ShellResolver
 {
-    private readonly InterpreterResolver _interpreters;
-
     public ShellResolver() : this(new InterpreterResolver())
     {
     }
 
     internal ShellResolver(InterpreterResolver interpreters)
     {
-        _interpreters = interpreters;
-        Installed = [.. Find()];
+        Installed = [.. Find(interpreters)];
+    }
+
+    /// <summary>With these shells, without looking for any. For tests.</summary>
+    internal ShellResolver(IReadOnlyList<Shell> installed)
+    {
+        ArgumentNullException.ThrowIfNull(installed);
+        if (installed.Count == 0) throw new ArgumentException("There must be a shell.", nameof(installed));
+        Installed = [.. installed];
     }
 
     /// <summary>The installed shells that are offered. There is always one, and the first is the
@@ -23,9 +28,9 @@ public sealed class ShellResolver
     /// installed.</summary>
     public Shell Resolve(ShellKind? kind) => Installed.FirstOrDefault(shell => shell.Kind == kind) ?? Installed[0];
 
-    private IEnumerable<Shell> Find()
+    private static IEnumerable<Shell> Find(InterpreterResolver interpreters)
     {
-        var pwsh = _interpreters.Resolve("pwsh") is { } path ? new Shell(ShellKind.Pwsh, "PowerShell 7", path) : null;
+        var pwsh = interpreters.Resolve("pwsh") is { } path ? new Shell(ShellKind.Pwsh, "PowerShell 7", path) : null;
 
         if (OperatingSystem.IsWindows())
         {
@@ -35,20 +40,20 @@ public sealed class ShellResolver
                 ShellKind.WindowsPowerShell,
                 "Windows PowerShell 5.1",
                 Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"));
-            if (GitBashPaths().FirstOrDefault(File.Exists) is { } gitBash)
+            if (GitBashPaths(interpreters).FirstOrDefault(File.Exists) is { } gitBash)
                 yield return new Shell(ShellKind.GitBash, "Git Bash", gitBash);
         }
         else
         {
-            if (_interpreters.Resolve("bash") is { } bash) yield return new Shell(ShellKind.Bash, "Bash", bash);
-            yield return new Shell(ShellKind.Sh, "sh", _interpreters.Resolve("sh") ?? "/bin/sh");
+            if (interpreters.Resolve("bash") is { } bash) yield return new Shell(ShellKind.Bash, "Bash", bash);
+            yield return new Shell(ShellKind.Sh, "sh", interpreters.Resolve("sh") ?? "/bin/sh");
             if (pwsh is not null) yield return pwsh;
         }
     }
 
     /// <summary>Where Git for Windows can have its Bash, which isn't on the PATH: the usual folders, and
     /// beside the <c>git</c> that is on the PATH.</summary>
-    private IEnumerable<string> GitBashPaths()
+    private static IEnumerable<string> GitBashPaths(InterpreterResolver interpreters)
     {
         string?[] roots =
         [
@@ -56,7 +61,7 @@ public sealed class ShellResolver
             InFolder("ProgramFiles(x86)", "Git"),
             InFolder("LocalAppData", "Programs", "Git"),
             // From Git\cmd\git.exe or Git\bin\git.exe.
-            Path.GetDirectoryName(Path.GetDirectoryName(_interpreters.Resolve("git"))),
+            Path.GetDirectoryName(Path.GetDirectoryName(interpreters.Resolve("git"))),
         ];
         return roots.OfType<string>().Select(root => Path.Combine(root, "bin", "bash.exe"));
 

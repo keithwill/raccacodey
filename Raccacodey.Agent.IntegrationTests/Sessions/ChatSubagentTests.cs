@@ -3,8 +3,9 @@ using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
+using Raccacodey.Agent.Tests.Sessions;
 using Raccacodey.Agent.Tools;
-using static Raccacodey.Agent.IntegrationTests.Sessions.TestChats;
+using static Raccacodey.Agent.Tests.Sessions.TestChats;
 
 namespace Raccacodey.Agent.IntegrationTests.Sessions;
 
@@ -14,7 +15,7 @@ public class ChatSubagentTests
     private TestChats _chats = null!;
 
     [SetUp]
-    public void SetUp() => _chats = new TestChats();
+    public void SetUp() => _chats = DiskChats.Create();
 
     [TearDown]
     public async Task TearDown() => await _chats.DisposeAsync();

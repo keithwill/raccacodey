@@ -2,9 +2,10 @@ using System.Text.Json;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
+using Raccacodey.Agent.Tests.Sessions;
 using Raccacodey.Agent.IntegrationTests.Storage;
 using Raccacodey.Agent.Tools;
-using static Raccacodey.Agent.IntegrationTests.Sessions.TestChats;
+using static Raccacodey.Agent.Tests.Sessions.TestChats;
 
 namespace Raccacodey.Agent.IntegrationTests.Sessions;
 
@@ -19,7 +20,8 @@ public class ChatEditQuestionTests
     [SetUp]
     public void SetUp()
     {
-        _chats = new TestChats { Tools = [new WriteFileTool(), new EditFileTool(), new DeleteFileTool()] };
+        _chats = DiskChats.Create();
+        _chats.Tools = [new WriteFileTool(), new EditFileTool(), new DeleteFileTool()];
         _chats.Reload();
         AskBeforeEdits(true);
         _work = new TemporaryFolder();

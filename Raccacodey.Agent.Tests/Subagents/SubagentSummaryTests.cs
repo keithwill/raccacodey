@@ -4,18 +4,17 @@ using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Subagents;
 using Raccacodey.Agent.Tests.Chat;
-using static Raccacodey.Agent.IntegrationTests.Sessions.TestChats;
+using static Raccacodey.Agent.Tests.Sessions.TestChats;
 
-namespace Raccacodey.Agent.IntegrationTests.Subagents;
+namespace Raccacodey.Agent.Tests.Subagents;
 
 /// <summary>Subagents that are summarized, and the main model while one is paused.</summary>
 public class SubagentSummaryTests : SubagentTests
 {
     // As in ChatSummaryTests: a summary starts above 3,000 tokens, the short form is used at once above 3,600, and Big
-    // is 2,900. The tools of a subagent are about 1,200 tokens, so its Big is 2,000.
+    // is 2,900. The tools of the subagent here are only the stub and subagent_result, so Big is right for it too.
     private const int Size = 4000;
     private static readonly string Big = new('x', 11_600);
-    private static readonly string SubBig = new('x', 8_000);
 
     private const string PausedFact =
         "- A subagent is paused. It goes on by itself once you have finished your reply. Use stop_subagent if the user "
@@ -48,7 +47,7 @@ public class SubagentSummaryTests : SubagentTests
             Assert.That(after[1].Content, Does.Not.Contain("subagent is paused"));
             Assert.That(Describe(SubTurn), Is.EqualTo(new[]
             {
-                $"text: {SubBig}", "read_file Succeeded: read_file ok", "summary: The summary",
+                $"text: {Big}", "read_file Succeeded: read_file ok", "summary: The summary",
                 "read_file Succeeded: read_file ok", "text: Done.", "subagent_result Succeeded: The result was passed on.",
             }));
             Assert.That(Card.Result, Is.EqualTo("It is there."));
@@ -190,7 +189,7 @@ public class SubagentSummaryTests : SubagentTests
         await sending;
     }
 
-    /// <summary>Has the subagent reply with SubBig and a call, in one reply.</summary>
+    /// <summary>Has the subagent reply with Big and a call, in one reply.</summary>
     private void ScriptBigCall() =>
-        Sub.Enqueue(new ScriptedReply([new LlmContentDelta(SubBig)], [new LlmToolCallRequest("b1", "read_file", "{}")]));
+        Sub.Enqueue(new ScriptedReply([new LlmContentDelta(Big)], [new LlmToolCallRequest("b1", "read_file", "{}")]));
 }

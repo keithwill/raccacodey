@@ -3,9 +3,10 @@ using System.Text.Json;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
+using Raccacodey.Agent.Tests.Sessions;
 using Raccacodey.Agent.IntegrationTests.Storage;
 using Raccacodey.Agent.Tools;
-using static Raccacodey.Agent.IntegrationTests.Sessions.TestChats;
+using static Raccacodey.Agent.Tests.Sessions.TestChats;
 
 namespace Raccacodey.Agent.IntegrationTests.Sessions;
 
@@ -19,7 +20,7 @@ public class ChatFilesTests
     [SetUp]
     public void SetUp()
     {
-        _chats = new TestChats();
+        _chats = DiskChats.Create();
         _work = new TemporaryFolder();
         _chat = _chats.Manager.Create();
         _chat.AddFolder(_work.Path);

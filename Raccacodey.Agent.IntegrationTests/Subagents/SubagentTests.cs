@@ -3,15 +3,17 @@ using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Sessions;
 using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Tests.Chat;
+using Raccacodey.Agent.Tests.Sessions;
 using Raccacodey.Agent.IntegrationTests.Sessions;
 using Raccacodey.Agent.IntegrationTests.Storage;
 using Raccacodey.Agent.Tools;
-using static Raccacodey.Agent.IntegrationTests.Sessions.TestChats;
+using static Raccacodey.Agent.Tests.Sessions.TestChats;
 
 namespace Raccacodey.Agent.IntegrationTests.Subagents;
 
 /// <summary>For tests of a chat whose model runs a subagent with <see cref="Prompt"/>. Every tool is the real one,
-/// apart from <see cref="TestChats.Tool"/>.</summary>
+/// apart from <see cref="TestChats.Tool"/>, and the folders are on disk. The tests that need neither are in the unit
+/// project, on a base of the same name.</summary>
 public abstract class SubagentTests
 {
     private protected const string Prompt = "Find it.\nThen say where.";
@@ -44,7 +46,7 @@ public abstract class SubagentTests
     [SetUp]
     public void CreateChat()
     {
-        Chats = new TestChats();
+        Chats = DiskChats.Create();
         Chats.Tools =
         [
             Chats.Tool, new WriteFileTool(), new EditFileTool(), new RunCommandTool(),

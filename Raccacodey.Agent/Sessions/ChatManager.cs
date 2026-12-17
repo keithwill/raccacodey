@@ -1,3 +1,4 @@
+using Raccacodey.Agent.Chat;
 using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
@@ -38,7 +39,8 @@ public sealed class ChatManager
             settings.Update,
             clients.CreateCompletionClient,
             server => probe.GetContextSizeAsync(server),
-            server => probe.GetVisionAsync(server)))
+            server => probe.GetVisionAsync(server),
+            SystemPrompt.ReadInstructions))
     {
         // For as long as the app runs, like the manager.
         settings.Changed += OnSettingsChanged;
@@ -236,13 +238,13 @@ public sealed class ChatManager
     /// <summary>Those that haven't ended, and whose directory is a chat's scratch folder or in it.</summary>
     private List<BackgroundProcess> FindScratchProcesses(Guid id)
     {
+        var running = _dependencies.Processes.Processes.Where(process => process.Status.State != ProcessState.Ended)
+            .ToList();
+        // So that the disk isn't asked about the scratch folder when nothing runs.
+        if (running.Count == 0) return [];
+
         var scratch = GetRealPath(_dependencies.Store.GetScratchFolder(id));
-        return
-        [
-            .. _dependencies.Processes.Processes.Where(process =>
-                process.Status.State != ProcessState.Ended
-                && WriteRules.IsInside(GetRealPath(process.WorkingDirectory), scratch)),
-        ];
+        return [.. running.Where(process => WriteRules.IsInside(GetRealPath(process.WorkingDirectory), scratch))];
 
         static string GetRealPath(string path) => RealPath.Resolve(path).Path ?? path;
     }
