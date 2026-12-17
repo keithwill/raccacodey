@@ -1,13 +1,11 @@
-@using System.Text.Encodings.Web
-@using System.Text.Json
 @inject IJSRuntime JS
 
 <div class="card">
-    <ToolCallHeader State="Item.State" Title="@_title" Summary="@_summary" IsOpen="_isOpen" OnToggle="ToggleAsync" />
+    <ToolCallHeader State="Item.State" Title="@_description.Title" Summary="@_description.Summary" IsOpen="_isOpen" OnToggle="ToggleAsync" />
     @if (_isOpen)
     {
         <div class="card-body">
-            @if (_change is { } change)
+            @if (_description.Change is { } change)
             {
                 // A write's diff has to wait for the copy of the old file.
                 var oldText = change.OldText ?? _old?.Text;
@@ -26,25 +24,25 @@
                     <pre>@change.NewText</pre>
                 }
             }
-            else if (_command is not null)
+            else if (_description.Command is { } command)
             {
-                @if (_process is not null)
+                @if (_description.Process is { } process)
                 {
                     <div class="label">Name</div>
-                    <pre>@_process</pre>
+                    <pre>@process</pre>
                 }
                 <div class="label">Command</div>
-                <CommandTextView Command="@_command" />
-                @if (_directory is not null)
+                <CommandTextView Command="@command" />
+                @if (_description.Directory is { } directory)
                 {
                     <div class="label">Directory</div>
-                    <pre>@CommandText.Show(_directory)</pre>
+                    <pre>@directory</pre>
                 }
             }
-            else if (_arguments.Length > 0)
+            else if (_description.Arguments.Length > 0)
             {
                 <div class="label">Arguments</div>
-                <pre>@_arguments</pre>
+                <pre>@_description.Arguments</pre>
             }
             @if (ShowsLiveOutput && Item.LiveOutput is { Length: > 0 } output)
             {
@@ -61,22 +59,9 @@
 </div>
 
 @code {
-    // Keeps quotes and letters such as é readable. Blazor encodes the text for HTML.
-    private static readonly JsonSerializerOptions Indented = new()
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
-    private string _title = "";
-    private string _summary = "";
-    private string _arguments = "";
-    private string? _command;
-    // The name of the background process that the command is started as.
-    private string? _process;
-    private string? _directory;
+    // The title, summary and arguments are in ToolCallDescription.
+    private ToolCallDescription _description = null!;
     private ElementReference _output;
-    private FileChangeArgs? _change;
     private OldFile? _old;
     private (ToolCallState State, FileChange? Change)? _oldReadFor;
     private bool _isOpen;
@@ -90,58 +75,7 @@
     private bool ShowsLiveOutput =>
         _isOpen && (Item.State == ToolCallState.Pending || Item.Result == ChatSession.StoppedToolResult);
 
-    // Only the state of a call, its output and its change to a file can change, so the rest is worked out once.
-    protected override void OnInitialized()
-    {
-        _title = Item.ToolName switch
-        {
-            "read_file" => "Read",
-            "list_directory" => "List",
-            "find_files" => "Find files",
-            "grep" => "Search",
-            "write_file" => "Write",
-            "edit_file" => "Edit",
-            "delete_file" => "Delete",
-            "run_command" => "Run",
-            "start_process" => "Start",
-            "get_process_output" => "Process output",
-            "stop_process" => "Stop process",
-            // One that started a subagent has a SubagentCard instead.
-            "run_subagent" => "Subagent",
-            "stop_subagent" => "Stop subagent",
-            "subagent_result" => "Pass on the result",
-            var other => other,
-        };
-
-        _change = FileChangeArgs.Parse(Item.ToolName, Item.ArgumentsJson);
-        _arguments = Item.ArgumentsJson;
-        try
-        {
-            using var document = JsonDocument.Parse(Item.ArgumentsJson);
-            _arguments = JsonSerializer.Serialize(document.RootElement, Indented);
-            if (document.RootElement.ValueKind != JsonValueKind.Object) return;
-
-            if (Item.ToolName is "run_command" or "start_process")
-            {
-                _command = GetText(document.RootElement, "command");
-                _directory = GetText(document.RootElement, "working_directory");
-                _summary = CommandText.Show(_command ?? "").ReplaceLineEndings(" ");
-                if (Item.ToolName == "start_process" && GetText(document.RootElement, "name") is { } name)
-                {
-                    _process = CommandText.Show(name);
-                    _summary = $"{_process}: {_summary}";
-                }
-            }
-            else
-            {
-                _summary = Summarize(document.RootElement);
-            }
-        }
-        catch (JsonException)
-        {
-            // Shown as the model wrote it.
-        }
-    }
+    protected override void OnInitialized() => _description = ToolCallDescription.Of(Item.ToolName, Item.ArgumentsJson);
 
     // The call can end, or change its file, while the card is open.
     protected override Task OnParametersSetAsync() => ReadOldFileAsync();
@@ -155,7 +89,7 @@
     /// <summary>Finds what a write has to be compared with, if the card is open.</summary>
     private async Task ReadOldFileAsync()
     {
-        if (!_isOpen || _change is not { OldText: null }) return;
+        if (!_isOpen || _description.Change is not { OldText: null } written) return;
 
         // The state first, because the change is final once the call has ended.
         var readFor = (Item.State, Item.Change);
@@ -172,7 +106,7 @@
             {
                 // Without a change the file wasn't written, or hasn't been yet, so there is nothing to
                 // compare. Files in the scratch folder never have one.
-                var isInScratchFolder = readFor.State == ToolCallState.Succeeded && Chat.IsInScratchFolder(_change.Path);
+                var isInScratchFolder = readFor.State == ToolCallState.Succeeded && Chat.IsInScratchFolder(written.Path);
                 return new OldFile(isInScratchFolder ? "" : null, null);
             }
 
@@ -187,20 +121,6 @@
             }
         }
     }
-
-    private static string Summarize(JsonElement arguments)
-    {
-        var pattern = GetText(arguments, "pattern");
-        // A background process has a name and not a path.
-        var path = GetText(arguments, "path") ?? GetText(arguments, "name");
-        var summary = pattern is null || path is null ? pattern ?? path ?? "" : $"{pattern} in {path}";
-        return summary.ReplaceLineEndings(" ");
-    }
-
-    private static string? GetText(JsonElement arguments, string name) =>
-        arguments.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
 
     protected override bool ShouldRender()
     {

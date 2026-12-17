@@ -1,4 +1,4 @@
-@* Used both on the first run and in the settings page. *@
+@* Used both on the first run and in the settings page. What follows from what is entered is in ServerEntry. *@
 @implements IDisposable
 @inject ServerProbe Probe
 @inject SettingsStore Settings
@@ -7,38 +7,38 @@
     @* A form, so that Enter in either field connects. The model is outside it, because Enter there
        chooses from the list. *@
     <form class="connection" @onsubmit="ConnectAsync">
-        <MudTextField T="string" Value="_url" ValueChanged="SetUrl" Immediate="true" AutoFocus="true"
+        <MudTextField T="string" Value="_entry.Url" ValueChanged="_entry.SetUrl" Immediate="true" AutoFocus="true"
                       Label="Server URL" Placeholder="http://localhost:8080" HelperText="Any OpenAI-compatible server."
-                      Variant="Variant.Outlined" ReadOnly="_connecting" spellcheck="false" autocomplete="off" />
-        <MudTextField T="string" Value="_apiKey" ValueChanged="SetApiKey" Immediate="true"
+                      Variant="Variant.Outlined" ReadOnly="_entry.IsConnecting" spellcheck="false" autocomplete="off" />
+        <MudTextField T="string" Value="_entry.ApiKey" ValueChanged="_entry.SetApiKey" Immediate="true"
                       Label="API key" HelperText="Leave blank if the server doesn't need one."
-                      InputType="InputType.Password" Variant="Variant.Outlined" ReadOnly="_connecting" autocomplete="off" />
+                      InputType="InputType.Password" Variant="Variant.Outlined" ReadOnly="_entry.IsConnecting" autocomplete="off" />
         <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled"
-                   Color="@(SavableUrl is null ? Color.Primary : Color.Default)"
-                   Disabled="@(_connecting || string.IsNullOrWhiteSpace(_url))">
-            @(_connecting ? "Connecting…" : "Connect")
+                   Color="@(_entry.SavableUrl is null ? Color.Primary : Color.Default)"
+                   Disabled="@(!_entry.CanConnect)">
+            @(_entry.IsConnecting ? "Connecting…" : "Connect")
         </MudButton>
     </form>
 
-    @if (_result is { Success: true } connected)
+    @if (_entry.Result is { Success: true } connected)
     {
         <MudAlert Severity="Severity.Success" Class="server-message">
-            Connected to @connected.Url.@(Answer?.Size is { } size ? $" Its context has {size:N0} tokens." : null)
+            Connected to @connected.Url.@(_entry.ReportedContextSize is { } size ? $" Its context has {size:N0} tokens." : null)
         </MudAlert>
     }
-    else if (_result is { } failed)
+    else if (_entry.Result is { } failed)
     {
         <MudAlert Severity="Severity.Error" Class="server-message">@failed.Error</MudAlert>
     }
 
-    <MudAutocomplete T="string" Value="_model" ValueChanged="SetModelAsync" SearchFunc="FindModelsAsync" CoerceValue="true" Strict="false"
+    <MudAutocomplete T="string" Value="_entry.Model" ValueChanged="SetModelAsync" SearchFunc="FindModelsAsync" CoerceValue="true" Strict="false"
                      MaxItems="null" ResetValueOnEmptyText="true" Modal="false"
-                     Label="Model" HelperText="@ModelHelp" Variant="Variant.Outlined" spellcheck="false" />
+                     Label="Model" HelperText="@_entry.ModelHelp" Variant="Variant.Outlined" spellcheck="false" />
 
-    @if (ShowsContextSize)
+    @if (_entry.ShowsContextSize)
     {
         @* The key makes a new field, with the last number, after text that isn't one. *@
-        <MudNumericField @key="_contextSizeResets" @ref="_contextSizeField" T="int?" Value="_contextSize" ValueChanged="SetContextSize"
+        <MudNumericField @key="_contextSizeResets" @ref="_contextSizeField" T="int?" Value="_entry.ContextSize" ValueChanged="SetContextSize"
                          Min="ServerSettings.LowestContextSize" Max="ServerSettings.HighestContextSize" HideSpinButtons="true"
                          Label="Context size (tokens)" HelperText="The server doesn't say how large its context is. With the right number here, long chats are summarized in time. Can be blank."
                          Variant="Variant.Outlined" autocomplete="off" />
@@ -50,119 +50,45 @@
     }
 
     <div class="actions">
-        <span class="status" role="status">@(_wasSaved && Entered == _saved ? "Saved." : null)</span>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync"
-                   Disabled="@(_connecting || SavableUrl is null)">
-            @(_result is { Success: false, Url: not null } ? "Save anyway" : "Save")
+        <span class="status" role="status">@(_entry.ShowsSaved ? "Saved." : null)</span>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(!_entry.CanSave)">
+            @(_entry.SavesFailedUrl ? "Save anyway" : "Save")
         </MudButton>
     </div>
 </div>
 
 @code {
     private readonly CancellationTokenSource _closed = new();
-    private ServerSettings? _saved;
-    private string _url = "";
-    private string _apiKey = "";
-    private string? _model;
-    private bool _connecting;
+    private ServerEntry _entry = null!;
     private string? _saveError;
-    private bool _wasSaved;
-
-    // What Connect found for the URL and API key in the fields. Null when they have changed since.
-    private ConnectResult? _result;
-
-    // The entered size, also while the field isn't shown.
-    private int? _contextSize;
     private MudNumericField<int?>? _contextSizeField;
     private int _contextSizeResets;
-    private ContextSizeAnswer? _lastAnswer;
 
     /// <summary>Raised after the settings have been saved.</summary>
     [Parameter] public EventCallback OnSaved { get; set; }
 
-    /// <summary>Null when there is nothing to save yet. What was typed can lack the http:// or the /v1
-    /// that is needed, so only a URL from Connect can be saved, or the one that already is.</summary>
-    private string? SavableUrl =>
-        _result is not null ? _result.Url
-        : _saved is not null && _url.Trim() == _saved.Url && ApiKey == _saved.ApiKey ? _saved.Url
-        : null;
-
-    /// <summary>What Save would save.</summary>
-    private ServerSettings? Entered => SavableUrl is { } url
-        // What the server reports wins, so an old number is of no use then.
-        ? new(url, ApiKey, NullIfBlank(_model), Answer?.Size is null ? _contextSize : null)
-        : null;
-
-    /// <summary>What to ask for the context size. Null when not connected.</summary>
-    private ServerSettings? Connected =>
-        _result is { Success: true } connected ? new(connected.Url, ApiKey, NullIfBlank(_model)) : null;
-
-    /// <summary>What the server said about its context size for the model in the field. Null until it has
-    /// answered.</summary>
-    private ContextSizeAnswer? Answer => _lastAnswer is { } answer && answer.Server == Connected ? answer : null;
-
-    private bool ShowsContextSize =>
-        Answer is { } answer ? answer.Size is null : _contextSize is not null || _saved?.ContextSize is not null;
-
-    private string? ApiKey => NullIfBlank(_apiKey);
-
-    private string ModelHelp => _result switch
-    {
-        { Success: true, Models.Count: 0 } => "The server didn't list any models. Type a name, or leave this blank.",
-        { Success: true } when NullIfBlank(_model) is { } model && !_result.Models.Contains(model) =>
-            "The server doesn't list this model.",
-        { Success: true, Models.Count: > 1 } => $"Choose one of the server's {_result.Models.Count} models, or type a name.",
-        { Success: true } => "The only model on the server.",
-        _ => "Connect to list the server's models. Can be blank if it only has one.",
-    };
-
-    protected override void OnInitialized()
-    {
-        _saved = Settings.Current.Server;
-        _url = _saved?.Url ?? "";
-        _apiKey = _saved?.ApiKey ?? "";
-        _model = _saved?.Model;
-        _contextSize = _saved?.GetContextSize();
-    }
-
-    private void SetUrl(string? url)
-    {
-        _url = url ?? "";
-        _result = null;
-    }
-
-    private void SetApiKey(string? apiKey)
-    {
-        _apiKey = apiKey ?? "";
-        _result = null;
-    }
+    protected override void OnInitialized() => _entry = new(Settings.Current.Server);
 
     private async Task SetModelAsync(string? model)
     {
-        var before = Connected;
-        _model = model;
-        // Some servers have a size for each model.
-        if (Connected != before) await FindContextSizeAsync();
+        if (_entry.SetModel(model)) await FindContextSizeAsync();
     }
 
     private void SetContextSize(int? size)
     {
         // Text that isn't a whole number comes as null too, but must not clear the number.
         if (size is null && _contextSizeField?.ConversionError == true) _contextSizeResets++;
-        else _contextSize = size;
+        else _entry.ContextSize = size;
     }
 
     private async Task ConnectAsync()
     {
-        // Enter submits the form even where the button is disabled.
-        if (_connecting || string.IsNullOrWhiteSpace(_url)) return;
+        if (!_entry.StartConnecting()) return;
 
-        _connecting = true;
-        _result = null;
+        ConnectResult? result = null;
         try
         {
-            _result = await Probe.ConnectAsync(_url, ApiKey, _closed.Token);
-            if (_result.Models.Count == 1 && NullIfBlank(_model) is null) _model = _result.Models[0];
+            result = await Probe.ConnectAsync(_entry.Url, _entry.ApiKeyToSend, _closed.Token);
         }
         catch (OperationCanceledException)
         {
@@ -170,7 +96,7 @@
         }
         finally
         {
-            _connecting = false;
+            _entry.FinishConnecting(result);
         }
         await FindContextSizeAsync();
     }
@@ -179,14 +105,12 @@
     /// meanwhile.</summary>
     private async Task FindContextSizeAsync()
     {
-        if (Connected is not { } server || _closed.IsCancellationRequested) return;
+        if (_entry.Connected is not { } server || _closed.IsCancellationRequested) return;
 
         StateHasChanged();
         try
         {
-            var size = await Probe.GetContextSizeAsync(server, _closed.Token);
-            // Another model or server can have been chosen meanwhile.
-            if (server == Connected) _lastAnswer = new(server, size);
+            _entry.SetContextSizeAnswer(server, await Probe.GetContextSizeAsync(server, _closed.Token));
         }
         catch (OperationCanceledException)
         {
@@ -194,17 +118,12 @@
         }
     }
 
-    private Task<IEnumerable<string>> FindModelsAsync(string? text, CancellationToken cancellationToken)
-    {
-        IEnumerable<string> models = _result?.Models ?? [];
-        if (!string.IsNullOrWhiteSpace(text))
-            models = models.Where(model => model.Contains(text.Trim(), StringComparison.OrdinalIgnoreCase));
-        return Task.FromResult(models);
-    }
+    private Task<IEnumerable<string>> FindModelsAsync(string? text, CancellationToken cancellationToken) =>
+        Task.FromResult(_entry.FindModels(text));
 
     private async Task SaveAsync()
     {
-        if (Entered is not { } server) return;
+        if (_entry.Entered is not { } server) return;
 
         try
         {
@@ -216,23 +135,14 @@
             return;
         }
 
-        // The form stays open in the settings page, so it goes on from here.
-        _saved = server;
-        _url = server.Url;
-        _contextSize = server.ContextSize;
-        _wasSaved = true;
+        _entry.MarkSaved(server);
         _saveError = null;
         await OnSaved.InvokeAsync();
     }
-
-    private static string? NullIfBlank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     public void Dispose()
     {
         _closed.Cancel();
         _closed.Dispose();
     }
-
-    /// <param name="Size">Null if the server doesn't say.</param>
-    private sealed record ContextSizeAnswer(ServerSettings Server, int? Size);
 }

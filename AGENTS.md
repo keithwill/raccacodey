@@ -66,7 +66,7 @@ dotnet test Raccacodey.Agent.IntegrationTests
 Some of them open windows on the desktop, so expect them to flash up while it runs.
 
 **The unit tests must stay in seconds**: at most 8 ms each in the duration `dotnet test`
-reports, which comes to 9.2 s for the 1,156 there are today. If they go over, look at the
+reports, which comes to 9.7 s for the 1,217 there are today. If they go over, look at the
 slowest before going on. A test that can't fit stays an integration test. A failing
 `UntilAsync` waits 30 s before it fails, which shows in the duration.
 
