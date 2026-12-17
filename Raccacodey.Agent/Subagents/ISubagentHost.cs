@@ -16,7 +16,7 @@ internal interface ISubagentHost
 
     /// <summary>The processes that the main model believes to be running. Needs the chat's lock, apart from passing
     /// it on.</summary>
-    List<SavedProcess> Processes { get; }
+    ChatProcesses Processes { get; }
 
     /// <summary>Needs the chat's lock.</summary>
     ChatNotes Notes { get; }

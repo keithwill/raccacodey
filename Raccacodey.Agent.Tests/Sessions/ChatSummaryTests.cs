@@ -194,7 +194,7 @@ public class ChatSummaryTests
 
         await _chat.SendAsync("two");
 
-        Assert.That(_chat.Turns[1].Error, Is.EqualTo($"{LiveChat.ContextFullAdvice} Too long."));
+        Assert.That(_chat.Turns[1].Error, Is.EqualTo($"{ErrorText.ContextFullAdvice} Too long."));
         Assert.That(_chats.Llm.Requests, Has.Count.EqualTo(2));
 
         _chats.Llm.EnqueueText("The summary").EnqueueText("hello");

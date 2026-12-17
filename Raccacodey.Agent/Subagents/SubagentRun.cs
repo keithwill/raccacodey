@@ -218,7 +218,7 @@ internal sealed class SubagentRun
         {
             // If the user wants to try again, the request counts once.
             if (isRequesting) _requests--;
-            _error = LiveChat.Describe(ex, _summarizer.IsOn ? null : LiveChat.ContextFullError);
+            _error = ErrorText.Describe(ex, _summarizer.IsOn ? null : ErrorText.ContextFull);
             Turn.DropUnfinishedText();
             return LoopEnd.Error;
         }

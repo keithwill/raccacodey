@@ -184,7 +184,7 @@ public class SubagentSummaryTests : SubagentTests
 
         var question = await QuestionAsync<SubagentQuestion>();
 
-        Assert.That(question.Error, Is.EqualTo($"{LiveChat.ContextFullError} Too long."));
+        Assert.That(question.Error, Is.EqualTo($"{ErrorText.ContextFull} Too long."));
         question.Stop();
         await sending;
     }

@@ -3,7 +3,6 @@ using Raccacodey.Agent.Commands;
 using Raccacodey.Agent.Files;
 using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Processes;
-using Raccacodey.Agent.Storage;
 using Raccacodey.Agent.Subagents;
 using Raccacodey.Agent.Tools;
 
@@ -15,20 +14,10 @@ namespace Raccacodey.Agent.Sessions;
 /// </summary>
 public sealed class LiveChat : ISubagentHost
 {
-    /// <summary>What the error of a full context begins with while summarizing is off. For a subagent, it is only
-    /// this.</summary>
-    internal const string ContextFullError = "The chat is too long for the model's context.";
-
-    /// <summary>What the error of a full context begins with in the chat while summarizing is off.</summary>
-    internal const string ContextFullAdvice =
-        ContextFullError + " Summarize it with the button below the message box, or start a new one.";
-
     private const string NoServerError = "There is no server to send this to. Add one in the server settings.";
 
     private readonly ChatDependencies _dependencies;
     private readonly DateTimeOffset _created;
-    // One for the chat, because it remembers the size of the last request that worked.
-    private readonly ContextSummarizer _summarizer;
 
     // Held only for a moment, and never while raising an event or using the disk. Guards every field
     // below it, apart from those of the run.
@@ -40,40 +29,40 @@ public sealed class LiveChat : ISubagentHost
     private readonly ChatNotes _notes;
     // What the model was last told, in the system prompt or a note.
     private ShellKind? _shell;
-    // The background processes that the model was given and believes to be running, one for each name.
-    private readonly List<SavedProcess> _processes = [];
+    private readonly ChatProcesses _processes;
     private DateTimeOffset _updated;
-    private bool _isRunning;
-    private bool _isClosed;
-    private CancellationTokenSource? _stop;
-    private Task _run = Task.CompletedTask;
+    // Shares _gate.
+    private readonly ChatRunSlot _slot;
     // Shares _gate.
     private readonly ChatSubagent _subagent;
     // Shares _gate.
     private readonly ChatQuestions _questions;
-    private int _contextTokens;
-    // The server and the shell that the run uses. Null between runs.
-    private ServerSettings? _runServer;
+    private readonly ChatTools _tools;
+    // Shares _gate.
+    private readonly ChatContextMeter _meter;
+    // The shell that the run uses. Null between runs.
     private Shell? _runShell;
-    private readonly ContextSizeAnswers _contextSize = new();
     // Shares _gate, and has the save lock, which is taken before it.
     private readonly ChatSaver _saver;
-
-    // Only used by the run, of which there is one at a time.
-    private ChatSession? _session;
+    // Only used by the run, apart from CanSummarize, which needs _gate.
+    private readonly ChatMainModel _main;
 
     /// <summary>A new chat, which isn't on disk until its first message.</summary>
     internal LiveChat(ChatDependencies dependencies)
     {
         _dependencies = dependencies;
+        _slot = new ChatRunSlot(_gate);
+        _meter = CreateMeter();
         Id = Guid.NewGuid();
         _created = _updated = DateTimeOffset.UtcNow;
         _folders = new ChatFolders();
         _notes = new ChatNotes();
+        _processes = new ChatProcesses(dependencies.Processes.GetStatus);
         _saver = CreateSaver(messages: null);
-        _summarizer = CreateSummarizer();
         _subagent = new ChatSubagent(this, _gate, dependencies);
         _questions = new ChatQuestions(_gate, _subagent, IsYoloModeOn, RaiseListItemChanged);
+        _tools = CreateTools();
+        _main = CreateMainModel(messages: null);
     }
 
     /// <summary>As above, but the chat starts in the given folder instead of its scratch folder.</summary>
@@ -84,10 +73,12 @@ public sealed class LiveChat : ISubagentHost
     internal LiveChat(ChatDependencies dependencies, SavedSession session, SavedChat chat)
     {
         _dependencies = dependencies;
-        _summarizer = CreateSummarizer();
+        _slot = new ChatRunSlot(_gate);
+        _meter = CreateMeter();
+        Id = session.Id;
         _subagent = new ChatSubagent(this, _gate, dependencies);
         _questions = new ChatQuestions(_gate, _subagent, IsYoloModeOn, RaiseListItemChanged);
-        Id = session.Id;
+        _tools = CreateTools();
         _created = session.Created;
         _updated = session.Updated;
         _customTitle = session.CustomTitle;
@@ -95,11 +86,11 @@ public sealed class LiveChat : ISubagentHost
         _notes = new ChatNotes(session.Notes);
         _saver = CreateSaver(chat.Messages);
         _shell = session.Shell;
-        _processes.AddRange(session.Processes ?? []);
+        _processes = new ChatProcesses(dependencies.Processes.GetStatus, session.Processes);
         _turns.AddRange(chat.Turns.Select(turn => turn.ToTurn()));
         if (chat.Turns.Count > 0) _subagent.AddNotesAboutInterrupted(chat.Turns[^1]);
-        _session = ChatSession.Restore(chat.Messages);
-        _contextTokens = _session.CountInputTokens(dependencies.Tools.Definitions);
+        _main = CreateMainModel(chat.Messages);
+        _main.CountTokens();
     }
 
     public Guid Id { get; }
@@ -137,7 +128,7 @@ public sealed class LiveChat : ISubagentHost
     /// <summary>Whether a turn is running, or being undone.</summary>
     public bool IsRunning
     {
-        get { lock (_gate) return _isRunning; }
+        get { lock (_gate) return _slot.IsRunning; }
     }
 
     /// <summary>What a tool is asking the user, which it waits for. Null when there is no
@@ -184,14 +175,14 @@ public sealed class LiveChat : ISubagentHost
     /// the first message.</summary>
     public int ContextTokens
     {
-        get { lock (_gate) return _contextTokens; }
+        get { lock (_gate) return _meter.Tokens; }
     }
 
     /// <summary>The size of the model's context: what the server last reported, or else what the user
     /// entered. The server is asked in every run. Null when neither is known.</summary>
     public int? MaxContextTokens
     {
-        get { lock (_gate) return GetContextSize(); }
+        get { lock (_gate) return _meter.MaxTokens; }
     }
 
     /// <summary>Why the chat couldn't be saved the last time. Null when it is saved.</summary>
@@ -215,7 +206,7 @@ public sealed class LiveChat : ISubagentHost
         {
             lock (_gate)
             {
-                return new ChatListItem(Id, GetTitle(), _updated, _folders.Working, _isRunning, _questions.Current is not null);
+                return new ChatListItem(Id, GetTitle(), _updated, _folders.Working, _slot.IsRunning, _questions.Current is not null);
             }
         }
     }
@@ -284,13 +275,10 @@ public sealed class LiveChat : ISubagentHost
         Task<UndoResult> run;
         lock (_gate)
         {
-            if (_isRunning || _isClosed || !turn.CanUndo || !_turns.Contains(turn))
+            if (!_slot.CanStart || !turn.CanUndo || !_turns.Contains(turn))
                 return Task.FromResult(UndoResult.NotTried);
 
-            _isRunning = true;
-            _stop = new CancellationTokenSource();
-            var token = _stop.Token;
-            _run = run = Task.Run(() => RunUndoAsync(turn, replaceable, token), CancellationToken.None);
+            run = _slot.Start(token => RunUndoAsync(turn, replaceable, token));
         }
         RaiseListItemChanged();
         return run;
@@ -311,11 +299,8 @@ public sealed class LiveChat : ISubagentHost
         {
             if (!CanSummarizeNow()) return Task.FromResult<string?>(null);
 
-            _isRunning = true;
-            _stop = new CancellationTokenSource();
-            var token = _stop.Token;
             var turn = _turns[^1];
-            _run = run = Task.Run(() => RunSummaryAsync(turn, token), CancellationToken.None);
+            run = _slot.Start(token => RunSummaryAsync(turn, token));
         }
         RaiseListItemChanged();
         return run;
@@ -366,13 +351,10 @@ public sealed class LiveChat : ISubagentHost
 
     /// <summary>The text of a file as it was before a tool changed it. Empty if there was no file, and
     /// null if it wasn't UTF-8 text. Throws if the copy can't be read.</summary>
-    public async Task<string?> ReadOldTextAsync(FileChange change)
+    public Task<string?> ReadOldTextAsync(FileChange change)
     {
         ArgumentNullException.ThrowIfNull(change);
-        if (change.Copy is null) return "";
-
-        var copy = Path.Combine(_dependencies.Store.GetBackupsFolder(Id), change.Copy);
-        return TextContent.TryDecode(await File.ReadAllBytesAsync(copy).ConfigureAwait(false))?.Text;
+        return FileRestorer.ReadOldTextAsync(_dependencies.Store.GetBackupsFolder(Id), change);
     }
 
     /// <summary>Whether a path that a tool was given leads to this chat's <see cref="ScratchFolder"/>,
@@ -398,33 +380,19 @@ public sealed class LiveChat : ISubagentHost
 
     /// <summary>Like <see cref="Stop"/>. The task ends once the turn has been saved for the last
     /// time.</summary>
-    internal Task StopAsync()
-    {
-        lock (_gate)
-        {
-            // Not Cancel, which would run what is waiting for the token on this thread.
-            if (_isRunning) _ = _stop!.CancelAsync();
-            return _run;
-        }
-    }
+    internal Task StopAsync() => _slot.StopAsync();
 
     /// <summary>Stops the chat for good. Once the task has ended, the chat doesn't touch its files
     /// again.</summary>
     internal Task CloseAsync()
     {
         // Between saves, so that no save is still writing.
-        _saver.BetweenSaves(() =>
-        {
-            lock (_gate) _isClosed = true;
-        });
+        _saver.BetweenSaves(_slot.Close);
         return StopAsync();
     }
 
     /// <summary>Undoes <see cref="CloseAsync"/>.</summary>
-    internal void Reopen()
-    {
-        lock (_gate) _isClosed = false;
-    }
+    internal void Reopen() => _slot.Reopen();
 
     private Task Start(string? message, IReadOnlyList<ChatImage>? images, bool withoutImages = false)
     {
@@ -433,7 +401,7 @@ public sealed class LiveChat : ISubagentHost
         Task run;
         lock (_gate)
         {
-            if (_isRunning || _isClosed) return Task.CompletedTask;
+            if (!_slot.CanStart) return Task.CompletedTask;
 
             ChatTurn turn;
             IReadOnlyList<ChatImage>? removedImages = null;
@@ -460,16 +428,11 @@ public sealed class LiveChat : ISubagentHost
                 turn.Resume();
             }
 
-            _isRunning = true;
             _updated = DateTimeOffset.UtcNow;
-            _stop = new CancellationTokenSource();
-            var token = _stop.Token;
             // Taken here, because a folder added from now on gets a note, and mustn't be in the system
             // prompt as well.
             string[] addedFolders = [.. _folders.Added];
-            // A search may never yield, which would freeze the window on the UI's thread.
-            run = _run = Task.Run(
-                () => RunAsync(turn, message, images, removedImages, addedFolders, shell, token), CancellationToken.None);
+            run = _slot.Start(token => RunAsync(turn, message, images, removedImages, addedFolders, shell, token));
         }
         RaiseListItemChanged();
         return run;
@@ -485,30 +448,23 @@ public sealed class LiveChat : ISubagentHost
         try
         {
             var workingFolder = Folder ?? ScratchFolder;
-            _session ??= new ChatSession(SystemPrompt.Build(
-                _dependencies.GetSettings().SystemPrompt, workingFolder, addedFolders, ScratchFolder, shell.Name,
-                _dependencies.ReadInstructions));
-
-            // Added here and not by the loop, so that the message is in the history, and can be
-            // continued, also when the rest of this can't get as far as having a loop.
-            if (message is not null) _session.AppendUser(message, images);
-            // A summary may have taken the message's images out already.
-            if (removedImages is not null) _session.RemoveImages(removedImages);
-            UpdateContextTokens();
-            SaveMessages();
-            Changed?.Invoke();
+            _main.BeginTurn(
+                message, images, removedImages,
+                () => SystemPrompt.Build(
+                    _dependencies.GetSettings().SystemPrompt, workingFolder, addedFolders, ScratchFolder, shell.Name,
+                    _dependencies.ReadInstructions));
 
             _dependencies.Store.CreateScratchFolder(Id);
             var server = _dependencies.GetSettings().Server ?? throw new InvalidOperationException(NoServerError);
             var run = new TurnRun(turn, workingFolder, shell, _dependencies.CreateClient(server));
-            context = CreateToolContext(
+            context = _tools.Create(
                 run, turn,
                 new ProcessAccess(_dependencies.Processes, (process, _) => FollowProcess(process), UnfollowProcess),
                 new SubagentAccess((prompt, token) => _subagent.RunAsync(run, prompt, token), _subagent.StopAsync));
-            lock (_gate) (_runServer, _runShell) = (server, shell);
-            _ = FindContextSizeAsync(server);
+            lock (_gate) _runShell = shell;
+            _meter.StartRun(server);
 
-            completion = await RunLoopAsync(_session, run, context, cancellationToken).ConfigureAwait(false);
+            completion = await _main.RunTurnAsync(run, context, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
@@ -516,7 +472,7 @@ public sealed class LiveChat : ISubagentHost
         }
         catch (Exception ex)
         {
-            error = Describe(ex, IsSummarizingOn() ? null : ContextFullAdvice);
+            error = ErrorText.Describe(ex, IsSummarizingOn() ? null : ErrorText.ContextFullAdvice);
         }
 
         // Before the turn ends, because the subagent is part of it.
@@ -525,20 +481,21 @@ public sealed class LiveChat : ISubagentHost
         else if (error is not null) turn.Fail(error);
         else turn.Stop();
 
-        UpdateContextTokens();
+        _main.CountTokens();
         lock (_gate)
         {
             _updated = DateTimeOffset.UtcNow;
             // Left when the turn was stopped before the tool had a result to say it in.
             if (context?.Files.TakeNote() is { } note) AddNote(note);
         }
-        SaveMessages();
+        _main.SaveMessages();
 
         // Only now, because the next run changes the turn that was being saved.
         lock (_gate)
         {
-            _isRunning = false;
-            (_runServer, _runShell) = (null, null);
+            _slot.End();
+            _meter.EndRun();
+            _runShell = null;
         }
         RaiseListItemChanged();
     }
@@ -550,19 +507,8 @@ public sealed class LiveChat : ISubagentHost
         try
         {
             var server = _dependencies.GetSettings().Server ?? throw new InvalidOperationException(NoServerError);
-            lock (_gate) _runServer = server;
-            _ = FindContextSizeAsync(server);
-
-            await foreach (var ev in _summarizer
-                               .SummarizeNowAsync(
-                                   _session!, _dependencies.CreateClient(server), _dependencies.Tools.Definitions,
-                                   cancellationToken)
-                               .ConfigureAwait(false))
-            {
-                Apply(turn, ev);
-                UpdateContextTokens();
-                Changed?.Invoke();
-            }
+            _meter.StartRun(server);
+            await _main.SummarizeAsync(turn, _dependencies.CreateClient(server), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
@@ -570,105 +516,18 @@ public sealed class LiveChat : ISubagentHost
         }
         catch (Exception ex)
         {
-            error = Describe(ex);
+            error = ErrorText.Describe(ex);
         }
 
         turn.DropUnfinishedSummary();
-        UpdateContextTokens();
+        _main.CountTokens();
         lock (_gate)
         {
-            _isRunning = false;
-            _runServer = null;
+            _slot.End();
+            _meter.EndRun();
         }
         RaiseListItemChanged();
         return error;
-    }
-
-    /// <summary>Puts an event of the loop on a turn. Once a summary is complete, the chat is saved with it, because the
-    /// messages have changed.</summary>
-    private void Apply(ChatTurn turn, ChatStreamEvent ev)
-    {
-        if (ev is not SummaryCompleteEvent)
-        {
-            ChatTurnApplier.Apply(turn, ev);
-            return;
-        }
-
-        // Together, so that no other save can come between them, and chat.json never has the one without the other.
-        _saver.BetweenSaves(() =>
-        {
-            _saver.TakeSnapshot(_session);
-            ChatTurnApplier.Apply(turn, ev);
-        });
-        Save(includingChat: true);
-    }
-
-    /// <summary>Runs the main model until it has ended its reply and there is no subagent left, or until the limit of
-    /// round trips. The turn doesn't end with this.</summary>
-    private async Task<TurnCompletionReason> RunLoopAsync(
-        ChatSession session, TurnRun run, ToolContext context, CancellationToken cancellationToken)
-    {
-        var turn = run.Turn;
-        // The loop counts from zero each time it is started, so it is told how many requests were made before that.
-        int requests = 0, earlierRequests = 0;
-        var loop = new AgentLoop(
-            session, run.Client, _dependencies.Tools, context, () => GetMaxRoundTrips() - earlierRequests,
-            summarizer: _summarizer);
-        while (true)
-        {
-            earlierRequests = requests;
-            var completion = TurnCompletionReason.AssistantReply;
-            await foreach (var ev in loop.ContinueTurnAsync(cancellationToken).ConfigureAwait(false))
-            {
-                switch (ev)
-                {
-                    case TurnCompleteEvent complete:
-                        completion = complete.Reason;
-                        continue;
-                    case ModelRequestStartedEvent:
-                        requests++;
-                        break;
-                    // It is sent again, and counts once.
-                    case ReplyDroppedEvent:
-                        requests--;
-                        break;
-                }
-
-                // The card of an interrupted subagent stays open, although its tool has returned.
-                if (ev is not ToolCallResultEvent result || !_subagent.IsOnCard(turn, result)) Apply(turn, ev);
-                UpdateContextTokens();
-                if (ev is AssistantMessageEvent) _saver.TakeSnapshot(_session);
-                if (ev is ToolCallResultEvent) SaveMessages();
-                Changed?.Invoke();
-            }
-
-            if (completion == TurnCompletionReason.RoundTripLimitReached || _subagent.GetRun() is null)
-                return completion;
-
-            session.AppendUser(await _subagent.GoOnAsync(turn, cancellationToken).ConfigureAwait(false));
-            UpdateContextTokens();
-            SaveMessages();
-            Changed?.Invoke();
-        }
-    }
-
-    /// <summary>What the tools need, for the main model or a subagent.</summary>
-    /// <param name="turn">Where the calls are: the turn of the chat, or that of the subagent.</param>
-    private ToolContext CreateToolContext(
-        TurnRun run, ChatTurn turn, ProcessAccess processes, SubagentAccess? subagents)
-    {
-        var files = new FileChanger(
-            ScratchFolder, _dependencies.Store.DataFolder, _dependencies.Store.GetBackupsFolder(Id),
-            GetFolders, run.Turn.Allowance, AsksBeforeEdits, IsYoloModeOn,
-            (path, token) => AskAboutFolderAsync(turn, path, token),
-            (path, token) => AskAboutEditAsync(turn, path, token),
-            change => RecordChange(run.Turn, turn, change), _dependencies.FileGate);
-        var commands = new CommandApprover(
-            run.Shell, () => _dependencies.GetSettings().Permissions, SavePrefixes,
-            async (question, token) => (await _questions.AskAsync(turn, question, token).ConfigureAwait(false)).Answer);
-        return new ToolContext(
-            run.WorkingFolder, ScratchFolder, files, run.Shell, commands, processes,
-            text => ReportOutput(turn, text), subagents);
     }
 
     /// <param name="cancellationToken">Only heeded until files are touched, so that no turn is left half
@@ -709,7 +568,7 @@ public sealed class LiveChat : ISubagentHost
             Save(includingChat: true);
         }
 
-        lock (_gate) _isRunning = false;
+        lock (_gate) _slot.End();
         RaiseListItemChanged();
         return result;
     }
@@ -719,8 +578,6 @@ public sealed class LiveChat : ISubagentHost
     {
         lock (_gate) return _folders.All;
     }
-
-    private int GetMaxRoundTrips() => _dependencies.GetSettings().GetMaxRoundTrips();
 
     private bool IsSummarizingOn() => _dependencies.GetSettings().SummarizesLongChats;
 
@@ -750,8 +607,7 @@ public sealed class LiveChat : ISubagentHost
     {
         lock (_gate)
         {
-            var processes = subagentProcesses?.GetRunning()
-                ?? [.. _processes.Where(IsProcessRunning).Select(process => process.Name)];
+            var processes = subagentProcesses?.GetRunning() ?? _processes.GetRunningNames();
             IEnumerable<ChatTurn> turns = subagentTurn is null ? _turns.Where(turn => !turn.IsUndone) : [subagentTurn];
             return SummaryFacts.Build(
                 [_folders.Working ?? ScratchFolder, .. _folders.Added], shell.Name, processes,
@@ -760,75 +616,14 @@ public sealed class LiveChat : ISubagentHost
         }
     }
 
-    private bool IsProcessRunning(SavedProcess process) =>
-        _dependencies.Processes.GetStatus(process.Id) is { State: ProcessState.Running };
-
-    private bool AsksBeforeEdits() => _dependencies.GetSettings().Permissions is { AskBeforeEdits: true };
-
     private bool IsYoloModeOn() => _dependencies.GetSettings().Permissions is { YoloMode: true };
+
+    private ChatTools CreateTools() => new(
+        Id, _dependencies, GetFolders, _questions, IsYoloModeOn, AddFolder, Save, () => Changed?.Invoke());
 
     /// <summary>Takes away the open question if it asks for a permission and YOLO mode is on, so that the tool goes
     /// on without it. Returns at once, from any thread.</summary>
     internal void WithdrawAllowedQuestion() => _questions.WithdrawAllowed();
-
-    /// <summary>Asks the user whether a tool can change a file outside the chat's folders, and adds the
-    /// folder if that is the answer. Returns null like <see cref="ChatQuestions.AskAsync"/>. Only called by the
-    /// tool that is running.</summary>
-    private async Task<WriteAnswer?> AskAboutFolderAsync(ChatTurn turn, string path, CancellationToken cancellationToken)
-    {
-        var call = GetRunningCall(turn);
-        var change = AsksBeforeEdits() ? await ReadProposedChangeAsync(call, path, cancellationToken).ConfigureAwait(false) : null;
-        var question = new WriteQuestion(call.ToolName, path, change);
-        var (_, answer) = await _questions.AskAsync(turn, question, cancellationToken).ConfigureAwait(false);
-        // The result of the tool tells the model that asked. After a subagent, the main model needs a note.
-        if (answer?.FolderToAdd is { } folder) AddFolder(folder, withNote: question.IsFromSubagent);
-        return answer;
-    }
-
-    /// <summary>Asks the user whether a tool can change a file in the chat's folders. Returns null like
-    /// <see cref="ChatQuestions.AskAsync"/>. Only called by the tool that is running.</summary>
-    private async Task<bool?> AskAboutEditAsync(ChatTurn turn, string path, CancellationToken cancellationToken)
-    {
-        var call = GetRunningCall(turn);
-        var change = await ReadProposedChangeAsync(call, path, cancellationToken).ConfigureAwait(false);
-        var question = new EditQuestion(call.ToolName, path, change);
-        return await _questions.AskAsync(turn, question, cancellationToken).ConfigureAwait(false) is (true, var isAllowed)
-            ? isAllowed
-            : null;
-    }
-
-    /// <summary>What a call is about to change in a file, or null if it deletes it. Throws if the file
-    /// can't be read, which the tool reports to the model.</summary>
-    private static async Task<ProposedChange?> ReadProposedChangeAsync(
-        ToolCallItem call, string path, CancellationToken cancellationToken)
-    {
-        if (FileChangeArgs.Parse(call.ToolName, call.ArgumentsJson) is not { } args) return null;
-        if (args.OldText is not null)
-            return new ProposedChange(args.OldText, args.NewText, IsWholeFile: false, args.IsEveryMatch);
-
-        var oldText = File.Exists(path)
-            ? TextContent.TryDecode(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false))?.Text
-            : "";
-        return new ProposedChange(oldText, args.NewText, IsWholeFile: true, IsEveryMatch: false);
-    }
-
-    /// <summary>Adds prefixes to the allowed commands of every chat.</summary>
-    private void SavePrefixes(IReadOnlyList<string> prefixes) => _dependencies.UpdateSettings(settings =>
-    {
-        var permissions = settings.Permissions ?? new PermissionSettings();
-        var allowed = permissions.AllowedCommands ?? [];
-        return settings with
-        {
-            Permissions = permissions with { AllowedCommands = [.. allowed, .. prefixes.Except(allowed)] },
-        };
-    });
-
-    /// <summary>Puts output on the card of the tool that is running. Only called by that tool.</summary>
-    private void ReportOutput(ChatTurn turn, string text)
-    {
-        GetRunningCall(turn).AppendLiveOutput(text);
-        Changed?.Invoke();
-    }
 
     /// <summary>Has the model told when a process isn't running any more. Saved at once, because the app can be
     /// closed before the tool has a result.</summary>
@@ -837,9 +632,8 @@ public sealed class LiveChat : ISubagentHost
         lock (_gate)
         {
             // The model now means this one by the name.
-            RemoveProcess(process.Name);
+            _processes.Replace(new SavedProcess(process.Id, process.Name));
             _subagent.ForgetReplaced(process.Name);
-            _processes.Add(new SavedProcess(process.Id, process.Name));
         }
         Save(includingChat: false);
     }
@@ -850,60 +644,17 @@ public sealed class LiveChat : ISubagentHost
     {
         lock (_gate)
         {
-            RemoveProcess(process.Name);
+            _processes.Remove(process.Name);
             _subagent.ForgetReplaced(process.Name);
         }
     }
 
-    // Nothing is added to the turn while a tool runs, apart from the message that interrupts run_subagent, which looks
-    // for its card before that.
-    private static ToolCallItem GetRunningCall(ChatTurn turn) => (ToolCallItem)turn.LastItem!;
+    private ChatContextMeter CreateMeter() => new(
+        _gate, _dependencies.Tools.Definitions, () => _dependencies.GetSettings().Server, _dependencies.GetContextSize,
+        () => Changed?.Invoke());
 
-    /// <summary>Puts a change on the card of the tool that is running, or takes it off for null, and saves
-    /// the chat. Only called by that tool.</summary>
-    /// <param name="chatTurn">The turn of the chat, which has the numbers.</param>
-    /// <param name="turn">Where the call is, which can be the turn of a subagent.</param>
-    // No two at once, because the tool holds the gate for files.
-    private void RecordChange(ChatTurn chatTurn, ChatTurn turn, FileChange? change)
-    {
-        var call = GetRunningCall(turn);
-        if (change is { IsFinished: false } && call.Change is not null)
-            throw new InvalidOperationException("A tool call can't change files twice.");
-
-        call.Change = change is null ? null : change with
-        {
-            // Keeps it when the change is finished.
-            Number = call.Change?.Number ?? (chatTurn.Changes.Max(earlier => earlier.Number) ?? 0) + 1,
-        };
-        Save(includingChat: true);
-        Changed?.Invoke();
-    }
-
-    /// <summary>Asks the server for its context size. The last answer of the same server counts until the new one is
-    /// there.</summary>
-    private async Task FindContextSizeAsync(ServerSettings server)
-    {
-        int question;
-        lock (_gate) question = _contextSize.Ask(server);
-
-        var size = await _dependencies.GetContextSize(server).ConfigureAwait(false);
-        bool isKept;
-        // A later run can have asked another server in the meantime, or already have an answer.
-        lock (_gate) isKept = _contextSize.Answer(server, question, size);
-        if (isKept) Changed?.Invoke();
-    }
-
-    /// <summary>The caller holds the lock.</summary>
-    private int? GetContextSize() => _contextSize.Get(_runServer, _dependencies.GetSettings().Server);
-
-    private void UpdateContextTokens()
-    {
-        var tokens = _session?.CountInputTokens(_dependencies.Tools.Definitions) ?? 0;
-        lock (_gate) _contextTokens = tokens;
-    }
-
-    /// <summary>Saves the chat with the messages as they are now. Only for the run.</summary>
-    private void SaveMessages() => _saver.SaveMessages(_session);
+    private ChatMainModel CreateMainModel(IReadOnlyList<ChatMessage>? messages) => new(
+        _dependencies, _saver, _meter, _subagent, CreateSummarizer(), messages, () => Changed?.Invoke());
 
     /// <summary>Saves the chat, or only its <c>session.json</c>, as <see cref="ChatSaver.Save"/> does.</summary>
     private void Save(bool includingChat) => _saver.Save(includingChat);
@@ -914,13 +665,13 @@ public sealed class LiveChat : ISubagentHost
     /// <summary>What <see cref="ChatSaver"/> saves of the chat, apart from the messages and notes. Null once the chat
     /// is closed.</summary>
     // Needs _gate.
-    private ChatSaver.State? GetStateToSave(bool includingChat) => _isClosed ? null : new ChatSaver.State(
+    private ChatSaver.State? GetStateToSave(bool includingChat) => _slot.IsClosed ? null : new ChatSaver.State(
         new SavedSession(
             ChatStore.SchemaVersion, Id, GetTitle(), _created, _updated, _customTitle, _folders.Working,
             _folders.Added.Count > 0 ? [.. _folders.Added] : null,
             Notes: null,
             _shell,
-            _processes.Count > 0 ? [.. _processes] : null),
+            _processes.ToSaved()),
         includingChat ? [.. _turns] : null);
 
     private void OnFoldersChanged()
@@ -937,18 +688,15 @@ public sealed class LiveChat : ISubagentHost
 
     // Needs _gate.
     private SubagentRun? GetSubagentToInterrupt() =>
-        !_isClosed && _subagent.Run is { IsWorking: true } run && !_stop!.IsCancellationRequested ? run : null;
+        !_slot.IsClosed && _subagent.Run is { IsWorking: true } run && !_slot.IsStopRequested ? run : null;
 
-    /// <summary>Whether the newest round has something before it to replace. The calls without a result aren't closed
-    /// yet, but that doesn't change the rounds.</summary>
-    // Needs _gate.
-    private bool CanSummarizeNow() =>
-        !_isRunning && !_isClosed && _turns.Count > 0 && _session is not null
-        && HistoryCut.CanReplace(_session.Messages);
+    /// <summary>Whether nothing runs, and the main model's messages have something to replace.</summary>
+    // Needs _gate. The main model is only read once nothing runs.
+    private bool CanSummarizeNow() => _slot.CanStart && _turns.Count > 0 && _main.CanSummarize;
 
     // Needs _gate.
     private ChatTurn? GetTurnToContinue() =>
-        !_isRunning && _turns.LastOrDefault() is { CanContinue: true } turn ? turn : null;
+        !_slot.IsRunning && _turns.LastOrDefault() is { CanContinue: true } turn ? turn : null;
 
     // Needs _gate.
     private ChatTurn? GetTurnToContinueWithoutImages() =>
@@ -967,41 +715,18 @@ public sealed class LiveChat : ISubagentHost
     // Needs _gate.
     private void AddProcessNotes()
     {
-        foreach (var process in _processes.ToList())
-        {
-            var status = _dependencies.Processes.GetStatus(process.Id);
-            if (status is { State: ProcessState.Running }) continue;
-
-            _processes.Remove(process);
-            AddNote(status?.Describe(process.Name)
-                ?? $"The background process \"{process.Name}\" was stopped, because Raccacodey was closed.");
-        }
+        foreach (var note in _processes.TakeStoppedNotes()) AddNote(note);
     }
-
-    // Needs _gate.
-    private void RemoveProcess(string name) =>
-        _processes.RemoveAll(process => process.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     // Needs _gate.
     private string GetTitle() => ChatTitle.Get(_customTitle, _turns.FirstOrDefault()?.UserMessage);
 
-    /// <summary>What went wrong, for the user.</summary>
-    /// <param name="contextFullAdvice">What comes before the error if the context is full, which is while summarizing
-    /// is off. Null for nothing.</param>
-    internal static string Describe(Exception ex, string? contextFullAdvice = null)
-    {
-        // Some messages only say "see inner exception".
-        var cause = ex.GetBaseException().Message;
-        var text = ex.Message.Contains(cause, StringComparison.Ordinal) ? ex.Message : $"{ex.Message} {cause}";
-        return ex is ContextFullException && contextFullAdvice is not null ? $"{contextFullAdvice} {text}" : text;
-    }
-
-    List<SavedProcess> ISubagentHost.Processes => _processes;
+    ChatProcesses ISubagentHost.Processes => _processes;
 
     ChatNotes ISubagentHost.Notes => _notes;
 
     ToolContext ISubagentHost.CreateToolContext(TurnRun run, ChatTurn turn, ProcessAccess processes) =>
-        CreateToolContext(run, turn, processes, subagents: null);
+        _tools.Create(run, turn, processes, subagents: null);
 
     string[] ISubagentHost.GetFacts(Shell shell, ChatTurn subagentTurn, SubagentProcesses processes) =>
         GetFacts(shell, subagentTurn, processes);

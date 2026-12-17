@@ -4,9 +4,9 @@ using Raccacodey.Agent.Sessions;
 namespace Raccacodey.Agent.Subagents;
 
 /// <summary>Keeps the chat's list of processes right while a subagent starts and stops some, because the main model
-/// doesn't see that. Not thread safe, like the list.</summary>
+/// doesn't see that. Not thread safe, like the chat's.</summary>
 /// <param name="ofChat">The processes that the main model believes to be running, one for each name.</param>
-internal sealed class SubagentProcesses(List<SavedProcess> ofChat)
+internal sealed class SubagentProcesses(ChatProcesses ofChat)
 {
     private readonly List<BackgroundProcess> _started = [];
     // What the main model still means by a name that the subagent has used again.
@@ -23,13 +23,11 @@ internal sealed class SubagentProcesses(List<SavedProcess> ofChat)
     {
         if (!isNew) return;
 
-        var index = ofChat.FindIndex(known => known.Name.Equals(process.Name, StringComparison.OrdinalIgnoreCase));
-        if (index >= 0)
+        if (ofChat.Replace(new SavedProcess(process.Id, process.Name)) is { } replaced
+            && !_started.Exists(started => started.Id == replaced.Id))
         {
-            if (!_started.Exists(started => started.Id == ofChat[index].Id)) _replaced[process.Name] = ofChat[index];
-            ofChat.RemoveAt(index);
+            _replaced[process.Name] = replaced;
         }
-        ofChat.Add(new SavedProcess(process.Id, process.Name));
         _started.Add(process);
     }
 
@@ -43,7 +41,7 @@ internal sealed class SubagentProcesses(List<SavedProcess> ofChat)
     {
         if (!_started.Contains(process)) return;
 
-        ofChat.RemoveAll(known => known.Id == process.Id);
+        ofChat.Remove(process.Id);
         // It still believes in this one, which ended before the other could have its name. But not if the
         // other has left something running, because it is told about that by the same name.
         if (process.Status.State == ProcessState.Ended && _replaced.Remove(process.Name, out var replaced))

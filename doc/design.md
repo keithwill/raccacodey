@@ -65,9 +65,19 @@ A session is one chat plus its folders. Sessions are saved as they go and listed
 
 ### In the code
 
-`ChatManager` keeps the open sessions, each a `LiveChat` in `Raccacodey.Agent/Sessions`. The parts of a chat that have state of their own are classes that own it: `ChatSubagent` (see [Subagent](subagent.md#in-the-code)), `ChatQuestions` for the question a tool waits for, and `ChatSaver`, which writes the chat through an `IChatStore`. `TurnRun` is what a run of the chat and the subagents in it share.
+`ChatManager` keeps the open sessions, each a `LiveChat` in `Raccacodey.Agent/Sessions`. `LiveChat` is what the UI sees of a chat: it keeps the turns, folders and title, begins and ends each run, and keeps the turn's status. Its parts with state of their own are classes that own it:
 
-- **One lock for the chat and its parts.** `LiveChat.Interrupt` pauses the subagent and takes the open question away in one go, and a question checks the subagent's pause before it is shown, so that a pause and a new question can't cross. `ChatSubagent` and `ChatQuestions` therefore take the chat's lock rather than one of their own, which would need an order between them.
+- `ChatSubagent` for the subagent (see [Subagent](subagent.md#in-the-code)).
+- `ChatQuestions` for the question a tool waits for.
+- `ChatProcesses` for the [background processes](background-processes.md) that the model believes to be running.
+- `ChatRunSlot` for the one turn, summary or undo that runs at a time, and whether the chat is closed.
+- `ChatContextMeter` for how much of the [context](long-chats.md#the-context-size) the chat takes up, and how large it is.
+- `ChatMainModel` for the main model's messages. It runs the loop of a turn or a summary on them, as `SubagentRun` does for a subagent.
+- `ChatSaver`, which writes the chat through an `IChatStore`.
+
+`ChatTools` has no state: it builds the `ToolContext` for the main model or a subagent, with the callbacks that ask the user, record changes and show output. `TurnRun` is what a run of the chat and the subagents in it share.
+
+- **One lock for the chat and its parts.** `LiveChat.Interrupt` pauses the subagent and takes the open question away in one go, and a question checks the subagent's pause before it is shown, so that a pause and a new question can't cross. `ChatSubagent` and `ChatQuestions` therefore take the chat's lock rather than one of their own, which would need an order between them. So does `ChatRunSlot`, because the chat checks that a run can start and sets it up in one hold of the lock, and the lock guards `ChatProcesses` and `ChatContextMeter` too. `ChatMainModel` needs no lock, because only the run uses it, and the chat reads whether it can summarize only while nothing runs.
 - **Saving has the only other lock**, because writes of the same file must not overlap. It is taken before the chat's. `ChatSaver` takes what it saves in one go under the chat's lock, and writes without holding it.
 - **The store is an interface** so that chats can run without the disk in the unit tests. `ChatStore` keeps them on the disk, and also makes the scratch folder before each run.
 

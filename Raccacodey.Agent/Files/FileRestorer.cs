@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Raccacodey.Agent.Tools;
 
 namespace Raccacodey.Agent.Files;
 
@@ -8,6 +9,17 @@ namespace Raccacodey.Agent.Files;
 internal sealed class FileRestorer(string backupsFolder)
 {
     private static readonly StringComparer PathComparer = StringComparer.FromComparison(WriteRules.PathComparison);
+
+    /// <summary>The text of a file as it was before a tool changed it. Empty if there was no file, and null if it
+    /// wasn't UTF-8 text. Throws if the copy can't be read. Needs no lock, because a copy never changes.</summary>
+    /// <param name="backupsFolder">The chat's backups folder, where the copy is.</param>
+    public static async Task<string?> ReadOldTextAsync(string backupsFolder, FileChange change)
+    {
+        if (change.Copy is null) return "";
+
+        var copy = Path.Combine(backupsFolder, change.Copy);
+        return TextContent.TryDecode(await File.ReadAllBytesAsync(copy).ConfigureAwait(false))?.Text;
+    }
 
     /// <summary>Puts back every file, or none if one of them may have been changed by something else and
     /// isn't in <paramref name="replace"/>.</summary>
