@@ -5,13 +5,29 @@
 
 @* The browser's own popover and not a MudMenu, where Tab closes the menu, so that the keyboard can't
    get to the buttons of a folder. *@
-<MudButton StartIcon="@Icons.Material.Outlined.Folder" EndIcon="@Icons.Material.Filled.ArrowDropDown" popovertarget="folder-menu">
-    <span class="button-name">@ButtonName</span>
-    @if (Chat.AddedFolders is { Count: > 0 } others)
-    {
-        <span class="others">+@others.Count</span>
-    }
-</MudButton>
+@if (ShowsChooseFolder)
+{
+    @* Icon only: the prompt for a new chat already explains the folder button, so no label. *@
+    <MudTooltip Text="Choose folder" Placement="Placement.Top">
+        <MudButton StartIcon="@Icons.Material.Outlined.Folder" EndIcon="@Icons.Material.Filled.ArrowDropDown"
+                   popovertarget="folder-menu" aria-label="Choose folder">
+            @if (Chat.AddedFolders is { Count: > 0 } others)
+            {
+                <span class="others">+@others.Count</span>
+            }
+        </MudButton>
+    </MudTooltip>
+}
+else
+{
+    <MudButton StartIcon="@Icons.Material.Outlined.Folder" EndIcon="@Icons.Material.Filled.ArrowDropDown" popovertarget="folder-menu">
+        <span class="button-name">@ButtonName</span>
+        @if (Chat.AddedFolders is { Count: > 0 } others)
+        {
+            <span class="others">+@others.Count</span>
+        }
+    </MudButton>
+}
 
 <div id="folder-menu" class="menu" popover="auto" role="group" aria-label="Folders of this chat"
      @ontoggle="() => _openError = null">
@@ -53,12 +69,17 @@
 
     [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
 
-    private string ButtonName => Chat switch
+    // No folder yet and the chat hasn't started with added folders: the button is icon only,
+    // with a tooltip and an accessible name instead of the visible text.
+    private bool ShowsChooseFolder => Chat.Folder is null
+        && !(Chat.HasStarted && Chat.AddedFolders.Count > 0);
+
+    private string? ButtonName => Chat switch
     {
         { Folder: { } folder } => GetName(folder),
         // It started without a folder, so the ones added later are beside the scratch folder.
         { HasStarted: true, AddedFolders.Count: > 0 } => "Scratch folder",
-        _ => "Choose folder",
+        _ => null,
     };
 
     /// <summary>The saved folders that still exist and that this chat doesn't have, newest first.
