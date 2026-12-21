@@ -26,6 +26,8 @@ what it does for you. [doc/design.md](doc/design.md) says how it works, and why.
 - **Takes images with a message.** Paste a screenshot into the message box, or drop image
   files on it, for a model that can see them. If the server says that the model can't, the
   box warns you.
+- **Lets you choose how much the model reasons**, for the model and for a single chat. See
+  [Reasoning effort](#reasoning-effort).
 - **Undoes the changes of a turn**, also of an older one. See [Undo](#undo).
 - **Works in a folder you choose** for each chat, before its first message. If that
   folder has an `AGENTS.md` or a `CLAUDE.md`, it is given to the model. If it has both,
@@ -241,6 +243,38 @@ chat is only summarized once the server refuses a request as too long. Some serv
 among them, instead leave out the start of a long prompt without saying so, and the model then
 forgets the start of the chat, with its instructions.
 
+## Reasoning effort
+
+Many models can reason more or less before they answer. More can give better answers, and takes
+longer.
+
+**The light bulb** below the message box, next to the lightning button, sets the level for
+this chat. It is amber when the chat has a level of its own. While the model is working, a
+change counts from your next message, except one that interrupts a [subagent](#subagents).
+Subagents and summaries use the level of the chat.
+
+**The default** is in the [settings](#settings), below the model, and is for every chat that is at
+Default. If it is at Default there too, the server decides. When you select another model, the
+setting goes back to Default. A level that you chose for a chat only counts for the model you
+chose it for, and is there again when you go back to that model.
+
+**Which levels there are** depends on the model. The menu has those that the server reports, as
+newer versions of llama.cpp, Ollama, LM Studio and OpenRouter do. If the server doesn't say, it
+has the common ones, from Off to Max, and the server may not take all of them:
+
+- **It may refuse one.** The turn then ends with the server's error. Choose another level and
+  press Try again.
+- **It may ignore one** without saying so, as older versions of llama.cpp seem to. The app can't
+  tell. If the model reasons as much as before, this may be why.
+
+**Off has no effect on some models**, because they can't turn reasoning off, and llama.cpp
+doesn't say so. Muse Glimmer 1.5 even reasons as much as it can with Off. Choose Low for these.
+
+Changing the level in a long chat can make the next answer slow to start, because a local server
+may have to read the whole chat again.
+
+[doc/reasoning-effort.md](doc/reasoning-effort.md) says what each server reports.
+
 ## Undo
 
 A turn that changed files ends with their names and an Undo button. Undo puts the files back
@@ -262,8 +296,9 @@ changes large files many times can take up a lot of space.
 
 The gear opens the settings in place of the chat:
 
-- **Server**: the URL, the API key and the model, and the size of the model's context if the
-  server doesn't report it. See [Long chats](#long-chats).
+- **Server**: the URL, the API key and the model, how much the model reasons, and the size of
+  its context if the server doesn't report it. See [Reasoning effort](#reasoning-effort) and
+  [Long chats](#long-chats).
 - **Permissions**: whether to ask before edits, whether to ask about commands or allow them
   all, the shell, and the list of saved prefixes, which you can add to, edit and remove.
   These are saved at once and count for every chat, also while it works.

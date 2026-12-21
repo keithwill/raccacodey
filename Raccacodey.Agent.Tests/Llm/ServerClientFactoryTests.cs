@@ -81,4 +81,23 @@ public class ServerClientFactoryTests
         Assert.That(body.RootElement.GetProperty("model").GetString(), Is.EqualTo(sentModel));
         Assert.That(handler.Requests.Single().RequestUri, Is.EqualTo(new Uri("http://localhost:8080/v1/chat/completions")));
     }
+
+    [TestCase("high", "high")]
+    [TestCase("none", "none")]
+    [TestCase(null, null)]
+    [TestCase("", null)]
+    [TestCase("  ", null)]
+    public async Task CreateCompletionClient_SendsTheReasoningEffort_UnlessItIsBlank(string? effort, string? sentEffort)
+    {
+        var handler = FakeHttpMessageHandler.ReturnsOk("data: [DONE]\n\n", "text/event-stream");
+        var factory = new ServerClientFactory(new StubFactory(handler));
+
+        var client = factory.CreateCompletionClient(Server() with { ReasoningEffort = effort });
+        await foreach (var _ in client.StreamAsync([], [], CancellationToken.None)) { }
+
+        using var body = JsonDocument.Parse(handler.RequestBodies.Single());
+        var isSent = body.RootElement.TryGetProperty("reasoning_effort", out var sent);
+        Assert.That(isSent, Is.EqualTo(sentEffort is not null));
+        if (isSent) Assert.That(sent.GetString(), Is.EqualTo(sentEffort));
+    }
 }

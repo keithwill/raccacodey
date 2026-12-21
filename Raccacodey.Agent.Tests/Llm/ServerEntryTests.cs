@@ -267,4 +267,161 @@ public class ServerEntryTests
         entry.ContextSize = 8192;
         Assert.That(entry.ShowsSaved, Is.False);
     }
+
+    private static readonly ServerSettings SavedHigh = new(Url, Model: "qwen", ReasoningEffort: "high");
+
+    private static void Connect(ServerEntry entry, string url, params string[] models)
+    {
+        entry.SetUrl(url);
+        entry.StartConnecting();
+        entry.FinishConnecting(new ConnectResult(url, models, null));
+    }
+
+    private static IEnumerable<string> GetNames(ServerEntry entry) => entry.EffortChoices.Select(choice => choice.Name);
+
+    [TestCase("high", "high")]
+    [TestCase(" ", null)]
+    [TestCase(null, null)]
+    public void SavedLevel_IsEntered(string? saved, string? expected)
+    {
+        var entry = new ServerEntry(SavedHigh with { ReasoningEffort = saved });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(entry.ReasoningEffort, Is.EqualTo(expected));
+            Assert.That(entry.Entered, Is.EqualTo(SavedHigh with { ReasoningEffort = expected }));
+        });
+    }
+
+    [Test]
+    public void AnotherModel_ResetsTheLevel_AndTheSavedOneBringsItBack()
+    {
+        var entry = new ServerEntry(SavedHigh);
+        entry.SetModel(" qwen ");
+        Assert.That(entry.ReasoningEffort, Is.EqualTo("high"));
+
+        entry.SetModel("qwe");
+        Assert.That(entry.ReasoningEffort, Is.Null);
+        entry.SetReasoningEffort("low");
+        entry.SetModel("llama");
+        Assert.That(entry.ReasoningEffort, Is.Null);
+
+        entry.SetModel("qwen");
+        Assert.That(entry.ReasoningEffort, Is.EqualTo("high"));
+    }
+
+    [Test]
+    public void AnotherUrl_ResetsTheLevel_OnceItIsConnectedTo()
+    {
+        var entry = new ServerEntry(SavedHigh);
+        entry.SetUrl("http://other/v1");
+        Assert.That(entry.ReasoningEffort, Is.EqualTo("high"));
+
+        Connect(entry, "http://other/v1", "qwen");
+        Assert.That(entry.ReasoningEffort, Is.Null);
+
+        // The saved URL can be saved without connecting again.
+        entry.SetUrl(Url);
+        Assert.That(entry.Entered, Is.EqualTo(SavedHigh));
+    }
+
+    [Test]
+    public void SameServerAndModel_KeepAnUnsavedLevel()
+    {
+        var entry = new ServerEntry(SavedHigh);
+        entry.SetReasoningEffort("low");
+        entry.SetApiKey("secret");
+        Connect(entry, Url, "qwen", "llama");
+
+        Assert.That(entry.Entered, Is.EqualTo(SavedHigh with { ApiKey = "secret", ReasoningEffort = "low" }));
+    }
+
+    [Test]
+    public void LevelChosenBeforeTheFirstConnection_Stays()
+    {
+        var entry = new ServerEntry(null);
+        entry.SetReasoningEffort("low");
+        Connect(entry, Url, "qwen");
+
+        Assert.That(entry.Entered, Is.EqualTo(new ServerSettings(Url, Model: "qwen", ReasoningEffort: "low")));
+    }
+
+    [Test]
+    public void OnlyModel_ChosenForABlankOne_KeepsTheLevel()
+    {
+        var entry = new ServerEntry(SavedHigh with { Model = null });
+        Connect(entry, Url, "qwen");
+
+        Assert.That(entry.Entered, Is.EqualTo(SavedHigh));
+    }
+
+    [Test]
+    public void Levels_AreTheCommonOnes_UntilTheServerAnswers()
+    {
+        string[] common = ["Default", "Off", "Minimal", "Low", "Medium", "High", "Extra high", "Max"];
+        var entry = new ServerEntry(SavedHigh);
+        Assert.That(GetNames(entry), Is.EqualTo(common));
+
+        Connect(entry, Url, "qwen", "llama");
+        Assert.That(GetNames(entry), Is.EqualTo(common));
+
+        entry.SetReasoningLevelsAnswer(entry.Connected!, new ReasoningLevels(["none", "low"], "low"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(GetNames(entry), Is.EqualTo(new[] { "Default (Low)", "Off", "Low", "High" }));
+            Assert.That(entry.EffortChoices[^1], Is.EqualTo(new EffortChoice("high", "High", true, "not listed by the server")));
+            Assert.That(entry.ReasoningEffort, Is.EqualTo("high"));
+        });
+
+        entry.SetModel("llama");
+        Assert.That(GetNames(entry), Is.EqualTo(common));
+    }
+
+    [Test]
+    public void UnknownLevel_HasNoRemark_UntilTheServerAnswers()
+    {
+        var entry = new ServerEntry(SavedHigh with { ReasoningEffort = "ultra" });
+        Assert.That(entry.EffortChoices[^1], Is.EqualTo(new EffortChoice("ultra", "ultra", true)));
+    }
+
+    [Test]
+    public void LevelsAnswer_ForAnotherModel_IsIgnored()
+    {
+        var entry = ConnectedEntry(null, "a", "b");
+        entry.SetModel("a");
+        var asked = entry.Connected!;
+        entry.SetModel("b");
+        entry.SetReasoningLevelsAnswer(asked, new ReasoningLevels(["low"]));
+        Assert.That(GetNames(entry), Has.Exactly(8).Items);
+
+        entry.SetModel("a");
+        Assert.That(GetNames(entry), Has.Exactly(8).Items);
+        entry.SetReasoningLevelsAnswer(asked, new ReasoningLevels(["low"]));
+        Assert.That(GetNames(entry), Is.EqualTo(new[] { "Default", "Low" }));
+    }
+
+    [Test]
+    public void ChangingTheLevel_IsNoLongerSaved()
+    {
+        var entry = new ServerEntry(SavedHigh);
+        entry.SetReasoningEffort("low");
+        entry.MarkSaved(entry.Entered!);
+        Assert.That(entry.ShowsSaved, Is.True);
+
+        entry.SetReasoningEffort("");
+        Assert.Multiple(() =>
+        {
+            Assert.That(entry.ReasoningEffort, Is.Null);
+            Assert.That(entry.ShowsSaved, Is.False);
+        });
+
+        // What was just saved is what comes back.
+        entry.SetModel("llama");
+        entry.SetModel("qwen");
+        Assert.Multiple(() =>
+        {
+            Assert.That(entry.ReasoningEffort, Is.EqualTo("low"));
+            Assert.That(entry.ShowsSaved, Is.True);
+        });
+    }
 }

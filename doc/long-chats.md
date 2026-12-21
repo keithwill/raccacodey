@@ -25,7 +25,7 @@ A chat that is about to fill the model's context is summarized, and the model go
 
 ## How the summary is asked for
 
-- **At the end of the chat**, with the whole history, the same system prompt and tools, and a text after the last message. A local server reuses its cache only for a request that extends one it has seen, so it has nearly all of this in its cache. It asks for at most 500 words, without tools, and not to answer anything from the messages. Yamca sends a transcript with another prompt, which the server has to read from the start.
+- **At the end of the chat**, with the whole history, the same system prompt and tools, and a text after the last message. A local server reuses its cache only for a request that extends one it has seen, so it has nearly all of this in its cache. The [reasoning effort](reasoning-effort.md#the-reasons) is also that of the run, because some templates write it near the start of the prompt. It asks for at most 500 words, without tools, and not to answer anything from the messages. Yamca sends a transcript with another prompt, which the server has to read from the start.
 - **If it fails**, because the reply has a tool call, no text, or the context was full, it is asked for once more in a short form: without tools, with tool results cut to 2,000 characters, and without the oldest rounds until it fits in 60% of the context. A round is a user message, or a reply with the results of its tool calls, and is never split. If the request is already above 90% of the context, the short form is used at once.
 - If that fails too, the turn fails with "The chat couldn't be summarized.", and Try again repeats it. The messages only change once a summary has worked.
 

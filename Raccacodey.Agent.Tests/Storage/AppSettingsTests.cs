@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Raccacodey.Agent.Chat;
+using Raccacodey.Agent.Llm;
 using Raccacodey.Agent.Storage;
 
 namespace Raccacodey.Agent.Tests.Storage;
@@ -24,6 +26,27 @@ public class AppSettingsTests
     [TestCase(10_001, 10_000)]
     public void RoundTripLimit_HasADefaultAndStaysInItsRange(int? saved, int expected) =>
         Assert.That(new AppSettings(MaxRoundTrips: saved).GetMaxRoundTrips(), Is.EqualTo(expected));
+
+    [Test]
+    public void FileFromBeforeThereWasAReasoningEffort_IsReadAndSavedWithoutOne()
+    {
+        var settings = Read("""{ "server": { "url": "http://localhost/v1", "model": "qwen", "contextSize": 16000 } }""");
+
+        Assert.That(settings.Server, Is.EqualTo(new ServerSettings("http://localhost/v1", Model: "qwen", ContextSize: 16_000)));
+        Assert.That(JsonSerializer.Serialize(settings, SettingsStore.JsonOptions), Does.Not.Contain("easoningEffort"));
+    }
+
+    [Test]
+    public void ReasoningEffortIsSavedWithTheServer()
+    {
+        var settings = new AppSettings(new ServerSettings("http://localhost/v1", ReasoningEffort: "high"));
+
+        var json = JsonSerializer.Serialize(settings, SettingsStore.JsonOptions);
+
+        using var file = JsonDocument.Parse(json);
+        Assert.That(file.RootElement.GetProperty("server").GetProperty("reasoningEffort").GetString(), Is.EqualTo("high"));
+        Assert.That(Read(json), Is.EqualTo(settings));
+    }
 
     [Test]
     public void YoloModeIsOffByDefault() => Assert.That(new PermissionSettings().YoloMode, Is.False);
@@ -106,4 +129,7 @@ public class AppSettingsTests
         Assert.That(
             new AppSettings(RecentFolders: ["C:\\a", "C:\\b"]).WithoutRecentFolder(@"C:\a").GetRecentFolders(),
             Is.EqualTo(new[] { "C:\\b" }));
+
+    private static AppSettings Read(string json) =>
+        JsonSerializer.Deserialize<AppSettings>(json, SettingsStore.JsonOptions)!;
 }

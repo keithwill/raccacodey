@@ -10,7 +10,9 @@ Part of the [design](design.md). How to drive the running app without hands. [AG
 - **Test browser keys with real key presses.** An F5 posted to the webview's window reloads the page even in Release, but a real one doesn't. A real mouse click over the protocol, followed by `Input.insertText`, shows where the focus is.
 - **Copying** only works in a page that has the focus, so use `Emulation.setFocusEmulationEnabled`.
 - **A question under an open page is inert**, so its buttons have to be pressed with `click()` from a script.
-- **Elements to find**: the questions have the `aria-label` "Question about a folder" and "Question about a command". The folder menu's buttons have ones such as "Open Assets in the file manager" and "Remove Assets from this chat".
+- **Elements to find**: the questions have the `aria-label` "Question about a folder" and "Question about a command". The folder menu's buttons have ones such as "Open Assets in the file manager" and "Remove Assets from this chat". The `aria-label` of the button for the reasoning effort starts with "Reasoning effort", and its choices are `[role=menuitemradio]`.
+- **The next click closes an open menu**, so begin each script with the menus closed.
+- **The window can't be made smaller** than about 706 by 443 CSS pixels.
 - **A request for a missing asset returns status 200 with `text/plain`**, so check the content type and not only the status.
 - A second copy started while one runs shows the "already open" page on the same debug port, as a second page in `/json`, which comes first.
 
@@ -44,5 +46,7 @@ Part of the [design](design.md). How to drive the running app without hands. [AG
 - **The first word it checks wins**, so look at the order in which it checks them when a message has two. Words in the `[Note: ...]` lines don't count.
 - **Its token counts** are the request's JSON divided by 4, base64 included. That is about three times the app's estimate for small tool rounds, and millions of tokens after an image.
 - `error` fails every time. To see Try again succeed, stop the server, send, start it again and then try.
+- **To see a refused reasoning effort**, choose High, stop the server, start it on the same port with `--efforts low,medium`, and send a message. The chat keeps High, because the model is the same, and the menu shows it as not listed. Choose Low and press Try again. Off is never refused.
+- **Some answers about the reasoning effort can't be shown**: a model with no levels to choose, and one that is only on or off. `/props` has no answer for those, so only the unit tests cover them.
 - `--save-requests <folder>` writes the messages of each request, to check that a summary request begins with the messages of the request before it.
 - For anything it has no word for, such as much output from a background process or a browser, write a small server that turns a message into the tool call you need.

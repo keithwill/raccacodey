@@ -7,6 +7,13 @@ public sealed class ServerEntry
     // What the server said about its context size, for the server and model it was asked about.
     private ContextSizeAnswer? _lastAnswer;
 
+    // The same for the reasoning efforts.
+    private LevelsAnswer? _lastLevels;
+
+    // What the entered reasoning effort is for. The URL is the last one that could be saved, so that typing another
+    // one changes nothing until it is connected to.
+    private (string? Url, string? Model) _levelOwner;
+
     /// <param name="saved">The settings that are saved now. Null on the first run.</param>
     public ServerEntry(ServerSettings? saved)
     {
@@ -15,6 +22,8 @@ public sealed class ServerEntry
         ApiKey = saved?.ApiKey ?? "";
         Model = saved?.Model;
         ContextSize = saved?.GetContextSize();
+        ReasoningEffort = NullIfBlank(saved?.ReasoningEffort);
+        _levelOwner = (saved?.Url, NullIfBlank(saved?.Model));
     }
 
     /// <summary>The settings that are saved now. Null until something is.</summary>
@@ -35,6 +44,24 @@ public sealed class ServerEntry
     /// <summary>The entered size, also while the field isn't shown.</summary>
     public int? ContextSize { get; set; }
 
+    /// <summary>The level for chats that have none of their own. Null is Default, which leaves it to the server. It
+    /// goes back to Default with another server or model, and to the saved level with the saved ones.</summary>
+    public string? ReasoningEffort { get; private set; }
+
+    /// <summary>The levels to choose from, with Default first. They are the common ones until the server has
+    /// answered, so that choosing never waits for it.</summary>
+    public IReadOnlyList<EffortChoice> EffortChoices
+    {
+        get
+        {
+            var answer = _lastLevels is { } last && last.Server == Connected ? last : null;
+            var choices = new EffortChoices(
+                ReasoningEffort, settingsLevel: null, isAnswered: true, answer?.Levels, isRunning: false).Choices;
+            // A remark is about what the server lists, which isn't known without an answer.
+            return answer is not null ? choices : [.. choices.Select(choice => choice with { Remark = null })];
+        }
+    }
+
     /// <summary>The API key to send: null when it is blank.</summary>
     public string? ApiKeyToSend => NullIfBlank(ApiKey);
 
@@ -54,10 +81,11 @@ public sealed class ServerEntry
     /// <summary>What Save would save. Null when there is nothing to save yet.</summary>
     public ServerSettings? Entered => SavableUrl is { } url
         // What the server reports wins, so an old number is of no use then.
-        ? new(url, ApiKeyToSend, NullIfBlank(Model), ReportedContextSize is null ? ContextSize : null)
+        ? new(url, ApiKeyToSend, NullIfBlank(Model), ReportedContextSize is null ? ContextSize : null,
+            ReasoningEffort)
         : null;
 
-    /// <summary>What to ask for the context size. Null when not connected.</summary>
+    /// <summary>What to ask for the context size and the reasoning efforts. Null when not connected.</summary>
     public ServerSettings? Connected =>
         Result is { Success: true } connected ? new(connected.Url, ApiKeyToSend, NullIfBlank(Model)) : null;
 
@@ -98,20 +126,26 @@ public sealed class ServerEntry
     {
         Url = url ?? "";
         Result = null;
+        UpdateLevel();
     }
 
     public void SetApiKey(string? apiKey)
     {
         ApiKey = apiKey ?? "";
         Result = null;
+        UpdateLevel();
     }
 
-    /// <summary>Returns whether to ask for the context size again, since some servers have a size for each
-    /// model.</summary>
+    /// <param name="level">Null or blank for Default.</param>
+    public void SetReasoningEffort(string? level) => ReasoningEffort = NullIfBlank(level);
+
+    /// <summary>Returns whether to ask for the context size and the reasoning efforts again, since they can differ
+    /// for each model.</summary>
     public bool SetModel(string? model)
     {
         var before = Connected;
         Model = model;
+        UpdateLevel();
         return Connected is not null && Connected != before;
     }
 
@@ -130,7 +164,13 @@ public sealed class ServerEntry
     {
         IsConnecting = false;
         Result = result;
-        if (result is { Models.Count: 1 } && NullIfBlank(Model) is null) Model = result.Models[0];
+        UpdateLevel();
+        if (result is { Models.Count: 1 } && NullIfBlank(Model) is null)
+        {
+            Model = result.Models[0];
+            // Blank already meant this model, so its level stays.
+            UpdateLevel(isSameModel: true);
+        }
     }
 
     /// <summary>What the server said about its context size. It is ignored if another model or server has been
@@ -139,6 +179,14 @@ public sealed class ServerEntry
     public void SetContextSizeAnswer(ServerSettings server, int? size)
     {
         if (server == Connected) _lastAnswer = new(server, size);
+    }
+
+    /// <summary>What the server said about its reasoning efforts. It is ignored if another model or server has been
+    /// chosen while it was asked.</summary>
+    /// <param name="levels">Null if the server doesn't say.</param>
+    public void SetReasoningLevelsAnswer(ServerSettings server, ReasoningLevels? levels)
+    {
+        if (server == Connected) _lastLevels = new(server, levels);
     }
 
     /// <summary>The server's models that contain the text, for the model field to offer.</summary>
@@ -157,10 +205,29 @@ public sealed class ServerEntry
         Saved = server;
         Url = server.Url;
         ContextSize = server.ContextSize;
+        ReasoningEffort = server.ReasoningEffort;
+        _levelOwner = (server.Url, server.Model);
         WasSaved = true;
+    }
+
+    /// <summary>Changes the level if the server or model is another one than it was chosen for.</summary>
+    /// <param name="isSameModel">Whether the name in the field is only another one for the same model.</param>
+    private void UpdateLevel(bool isSameModel = false)
+    {
+        var before = _levelOwner;
+        _levelOwner = (SavableUrl ?? before.Url, NullIfBlank(Model));
+        if (_levelOwner == before) return;
+
+        if (Saved is not null && _levelOwner == (Saved.Url, NullIfBlank(Saved.Model)))
+            ReasoningEffort = NullIfBlank(Saved.ReasoningEffort);
+        // The first server isn't another one, so a level that was chosen before connecting stays.
+        else if (!isSameModel && (before.Url is not null || _levelOwner.Model != before.Model))
+            ReasoningEffort = null;
     }
 
     private static string? NullIfBlank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     private sealed record ContextSizeAnswer(ServerSettings Server, int? Size);
+
+    private sealed record LevelsAnswer(ServerSettings Server, ReasoningLevels? Levels);
 }

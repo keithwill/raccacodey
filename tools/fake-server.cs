@@ -16,6 +16,14 @@
 //                                                            refuses a request with images with status 400, as
 //                                                            llama.cpp does without an mmproj. Without it, /props
 //                                                            says the model can
+//   dotnet run tools/fake-server.cs -- --efforts low,high    the reasoning efforts that /props reports, lowest
+//                                                            first. It then refuses any other with status 400,
+//                                                            apart from none, which llama.cpp takes with any
+//                                                            model. With only none, /props says that the
+//                                                            template uses no level. Without the option, it says
+//                                                            nothing about them, and any is taken
+//
+// The log has the reasoning effort of each request for a reply, or "not sent".
 //
 // A request for a summary of the chat gets a few lines, a word at a time for about 5 seconds. They have the number of
 // tool calls since the message that the model is working on, which "loop" goes on counting from. In the request,
@@ -91,6 +99,7 @@ var reportsContextSize = !args.Contains("--no-context-size");
 var port = args.Length > 0 && int.TryParse(args[0], out var number) ? number : 8099;
 var saveRequestsTo = GetOption("--save-requests");
 var hasVision = !args.Contains("--no-vision");
+var efforts = GetOption("--efforts")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 var savedRequests = 0;
 if (saveRequestsTo is not null) Directory.CreateDirectory(saveRequestsTo);
 
@@ -126,14 +135,27 @@ app.MapGet("/v1/models", () => new
     data = new[] { "fake-small", "fake-large", "fake-coder" }.Select(id => new { id, @object = "model" }),
 });
 
-// As llama.cpp has it. This is where the app finds the context size, and whether the model takes images.
-app.MapGet("/props", () => reportsContextSize
-    ? Results.Json(new
+// As llama.cpp has it. This is where the app finds the context size, whether the model takes images, and its reasoning
+// efforts.
+app.MapGet("/props", () =>
+{
+    if (!reportsContextSize && efforts is null) return Results.NotFound();
+
+    var props = new Dictionary<string, object>
     {
-        default_generation_settings = new { n_ctx = contextSize },
-        modalities = new { vision = hasVision, video = false, audio = false },
-    })
-    : Results.NotFound());
+        ["modalities"] = new { vision = hasVision, video = false, audio = false },
+    };
+    if (reportsContextSize) props["default_generation_settings"] = new { n_ctx = contextSize };
+    if (efforts is not null)
+    {
+        props["chat_template_caps"] = new
+        {
+            supports_reasoning_effort = efforts.Any(level => level != "none"),
+            reasoning_effort_levels = efforts,
+        };
+    }
+    return Results.Json(props);
+});
 
 app.MapPost("/v1/chat/completions", async (HttpContext context) =>
 {
@@ -159,6 +181,24 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
             {
                 code = 400,
                 message = "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj",
+                type = "invalid_request_error",
+            },
+        });
+        return;
+    }
+
+    var effort = request["reasoning_effort"]?.ToString();
+    if (efforts is not null && effort is not null and not "none" && !efforts.Contains(effort))
+    {
+        var known = string.Join(", ", efforts);
+        Log($"Refused: the reasoning effort {effort} isn't one of: {known}.");
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            error = new
+            {
+                code = 400,
+                message = $"reasoning_effort '{effort}' is not supported by this model, which has: {known}",
                 type = "invalid_request_error",
             },
         });
@@ -310,7 +350,7 @@ app.MapPost("/v1/chat/completions", async (HttpContext context) =>
     else
         (name, send) = ("plain", () => PlainAsync(reply, messages.Count, userText));
 
-    Log($"Reply: {name}. Model: {request["model"]}. Messages: {messages.Count}.");
+    Log($"Reply: {name}. Model: {request["model"]}. Effort: {effort ?? "not sent"}. Messages: {messages.Count}.");
     try
     {
         await send();

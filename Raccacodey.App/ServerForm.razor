@@ -1,5 +1,6 @@
 @* Used both on the first run and in the settings page. What follows from what is entered is in ServerEntry. *@
 @implements IDisposable
+@inject ChatManager Chats
 @inject ServerProbe Probe
 @inject SettingsStore Settings
 
@@ -34,6 +35,22 @@
     <MudAutocomplete T="string" Value="_entry.Model" ValueChanged="SetModelAsync" SearchFunc="FindModelsAsync" CoerceValue="true" Strict="false"
                      MaxItems="null" ResetValueOnEmptyText="true" Modal="false"
                      Label="Model" HelperText="@_entry.ModelHelp" Variant="Variant.Outlined" spellcheck="false" />
+
+    @* Default is "" here, and null in ServerEntry. Without ToStringFunc, the field would show the name that the level
+       had at the render before, such as Medium when the server has just said it is On. Handling OpenChanged renders
+       the form again, or the list would stay after Enter: the arrows have already chosen the level, and MudSelect
+       doesn't render when Enter changes nothing. *@
+    <MudSelect T="string" Value="@(_entry.ReasoningEffort ?? "")" ValueChanged="_entry.SetReasoningEffort"
+               ToStringFunc="GetEffortName" OpenChanged="_ => { }"
+               Label="Reasoning effort" HelperText="Used by chats that don't have a level of their own."
+               Variant="Variant.Outlined">
+        @foreach (var choice in _entry.EffortChoices)
+        {
+            <MudSelectItem @key="@(choice.Level ?? "")" T="string" Value="@(choice.Level ?? "")">
+                @GetEffortName(choice.Level)
+            </MudSelectItem>
+        }
+    </MudSelect>
 
     @if (_entry.ShowsContextSize)
     {
@@ -71,7 +88,15 @@
 
     private async Task SetModelAsync(string? model)
     {
-        if (_entry.SetModel(model)) await FindContextSizeAsync();
+        if (_entry.SetModel(model)) await AskAboutModelAsync();
+    }
+
+    /// <param name="level">Null or blank for Default.</param>
+    private string GetEffortName(string? level)
+    {
+        // MudSelect can ask for the name of a level that has just gone from the list.
+        var choice = _entry.EffortChoices.FirstOrDefault(choice => (choice.Level ?? "") == (level ?? ""));
+        return choice is null ? level ?? "" : choice.Remark is null ? choice.Name : $"{choice.Name} ({choice.Remark})";
     }
 
     private void SetContextSize(int? size)
@@ -98,7 +123,25 @@
         {
             _entry.FinishConnecting(result);
         }
-        await FindContextSizeAsync();
+        await AskAboutModelAsync();
+    }
+
+    private Task AskAboutModelAsync()
+    {
+        // Not awaited, because it can take much longer than the context size, and MudAutocomplete isn't done with a
+        // chosen model until its handler is.
+        _ = FindReasoningLevelsAsync();
+        return FindContextSizeAsync();
+    }
+
+    /// <summary>Asks the connected server for the model's reasoning efforts. ChatManager keeps the answer for the
+    /// menu in the composer.</summary>
+    private async Task FindReasoningLevelsAsync()
+    {
+        if (_entry.Connected is not { } server || _closed.IsCancellationRequested) return;
+
+        _entry.SetReasoningLevelsAnswer(server, await Chats.AskReasoningLevelsAsync(server));
+        StateHasChanged();
     }
 
     /// <summary>Asks the connected server for its context size. This can take a while, so the form can be used

@@ -4,8 +4,8 @@ using System.Text.Json;
 
 namespace Raccacodey.Agent.Llm;
 
-/// <summary>Finds out whether a server works, which models it has, how much context it allows, and whether it
-/// takes images.</summary>
+/// <summary>Finds out whether a server works, which models it has, how much context it allows, whether it
+/// takes images, and which reasoning efforts it has.</summary>
 public sealed class ServerProbe
 {
     private const string ChatCompletionsPath = "/chat/completions";
@@ -18,9 +18,8 @@ public sealed class ServerProbe
         _clients = clients;
     }
 
-    /// <summary>The limit for all of <see cref="ConnectAsync"/>, for each of the two requests of
-    /// <see cref="GetContextSizeAsync"/>, and for <see cref="GetVisionAsync"/>. The clients from the factory have none
-    /// of their own.</summary>
+    /// <summary>The limit for all of <see cref="ConnectAsync"/>, and for each request of the others. The
+    /// clients from the factory have none of their own.</summary>
     internal TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>Asks the server for its models, trying the URL both with and without <c>/v1</c>.
@@ -115,9 +114,30 @@ public sealed class ServerProbe
             cancellationToken);
     }
 
+    /// <summary>The reasoning efforts of the server's model, or null when the server doesn't say. OpenAI's API has
+    /// nothing for it, so this looks for what some servers add, and stops at the first that says something. It only
+    /// throws when <paramref name="cancellationToken"/> is cancelled.</summary>
+    public async Task<ReasoningLevels?> GetReasoningLevelsAsync(
+        ServerSettings server, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        var model = string.IsNullOrWhiteSpace(server.Model) ? null : server.Model;
+
+        // llama.cpp's router needs the model, and would load it without autoload=false.
+        var props = model is null ? "/props" : $"/props?model={Uri.EscapeDataString(model)}&autoload=false";
+        var levels = await TryReadAsync(server, props, ReadPropsLevels, cancellationToken).ConfigureAwait(false)
+            ?? await TryReadAsync(server, "models", root => ReadOpenRouterLevels(root, model), cancellationToken).ConfigureAwait(false);
+        if (levels is not null || model is null) return levels;
+
+        return await TryReadAsync(server, "/api/show", ReadOllamaLevels, cancellationToken, body: new { model }).ConfigureAwait(false)
+            ?? await TryReadAsync(server, "/api/v1/models", root => ReadLmStudioLevels(root, model), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>What <paramref name="read"/> finds in the answer, or null if there is no useful answer. With a
+    /// <paramref name="body"/> it is a POST with that as JSON, and otherwise a GET.</summary>
     private async Task<T?> TryReadAsync<T>(
-        ServerSettings server, string path, Func<JsonElement, T?> read, CancellationToken cancellationToken)
-        where T : struct
+        ServerSettings server, string path, Func<JsonElement, T?> read, CancellationToken cancellationToken,
+        object? body = null)
     {
         try
         {
@@ -125,8 +145,11 @@ public sealed class ServerProbe
             timeout.CancelAfter(Timeout);
 
             using var http = _clients.CreateHttpClient(server);
-            using var response = await http.GetAsync(path, timeout.Token).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode) return null;
+            using var request = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, path);
+            if (body is not null)
+                request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            using var response = await http.SendAsync(request, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return default;
 
             using var doc = await ParseAsync(response, timeout.Token).ConfigureAwait(false);
             return read(doc.RootElement);
@@ -134,7 +157,7 @@ public sealed class ServerProbe
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             // A server that doesn't say is normal, and this is never worth stopping a chat for.
-            return null;
+            return default;
         }
     }
 
@@ -160,6 +183,79 @@ public sealed class ServerProbe
         }
         return first;
     }
+
+    /// <summary>From llama.cpp's <c>/props</c>. It accepts <c>none</c> with any template, also when that isn't among
+    /// the levels, but some templates ignore it.</summary>
+    private static ReasoningLevels? ReadPropsLevels(JsonElement root)
+    {
+        if (!TryGet(root, "chat_template_caps", out var caps)) return null;
+        if (ReadBool(caps, "supports_reasoning_effort") == false) return ReasoningLevels.Read([ReasoningLevels.Off], null);
+
+        // An empty list means that its test of the template failed.
+        return ReadWords(caps, "reasoning_effort_levels") is { Count: > 0 } words
+            ? ReasoningLevels.Read([ReasoningLevels.Off, .. words], null)
+            : null;
+    }
+
+    /// <summary>From OpenRouter's fields in <c>models</c>. Without a <paramref name="model"/> it is the only one, if
+    /// there is just one.</summary>
+    private static ReasoningLevels? ReadOpenRouterLevels(JsonElement root, string? model)
+    {
+        if (!TryGet(root, "data", out var data) || data.ValueKind != JsonValueKind.Array) return null;
+
+        var item = model is not null ? data.EnumerateArray().FirstOrDefault(m => ReadString(m, "id") == model)
+            : data.GetArrayLength() == 1 ? data[0]
+            : default;
+
+        // Other servers don't have this list, and then a field that is missing says nothing.
+        var parameters = ReadWords(item, "supported_parameters");
+        if (parameters is not null && !parameters.Contains("reasoning_effort")) return ReasoningLevels.None;
+
+        // OpenRouter's routers take a level, but have no "reasoning", since the levels depend on the model they pick.
+        if (!TryGet(item, "reasoning", out var reasoning) || reasoning.ValueKind != JsonValueKind.Object) return null;
+        if (!reasoning.TryGetProperty("supported_efforts", out var efforts))
+            return parameters is null ? null : ReasoningLevels.None;
+
+        // The default effort of a model that doesn't reason by default is only what it uses once it is turned on.
+        var defaultWord = ReadBool(reasoning, "default_enabled") == false
+            ? ReasoningLevels.Off
+            : ReadString(reasoning, "default_effort");
+        if (efforts.ValueKind != JsonValueKind.Null) return ReadLevels(reasoning, "supported_efforts", defaultWord);
+
+        var isMandatory = ReadBool(reasoning, "mandatory") == true;
+        return ReasoningLevels.Read(
+            ReasoningLevels.Common.Where(level => !isMandatory || level != ReasoningLevels.Off), defaultWord);
+    }
+
+    /// <summary>From Ollama's <c>/api/show</c>.</summary>
+    private static ReasoningLevels? ReadOllamaLevels(JsonElement root) =>
+        TryGet(root, "thinking", out var thinking) ? ReadLevels(thinking, "values", ReadWord(thinking, "default")) : null;
+
+    /// <summary>From LM Studio's own list of models, where a model can also go by the name it was loaded
+    /// with.</summary>
+    private static ReasoningLevels? ReadLmStudioLevels(JsonElement root, string model)
+    {
+        if (!TryGet(root, "models", out var models) || models.ValueKind != JsonValueKind.Array) return null;
+
+        var item = models.EnumerateArray().FirstOrDefault(m => ReadString(m, "key") == model || IsLoadedAs(m, model));
+        if (!TryGet(item, "capabilities", out var capabilities) || capabilities.ValueKind != JsonValueKind.Object) return null;
+
+        return TryGet(capabilities, "reasoning", out var reasoning)
+            ? ReadLevels(reasoning, "allowed_options", ReadWord(reasoning, "default"))
+            : ReasoningLevels.None;
+    }
+
+    private static bool IsLoadedAs(JsonElement item, string model) =>
+        TryGet(item, "loaded_instances", out var instances)
+        && instances.ValueKind == JsonValueKind.Array
+        && instances.EnumerateArray().Any(instance => ReadString(instance, "id") == model);
+
+    /// <summary>The levels in the array <paramref name="name"/>, where an empty one means there are none to
+    /// choose.</summary>
+    private static ReasoningLevels? ReadLevels(JsonElement element, string name, string? defaultWord) =>
+        TryGet(element, name, out var list) && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() == 0
+            ? ReasoningLevels.None
+            : ReasoningLevels.Read(ReadWords(element, name) ?? [], defaultWord);
 
     /// <summary>The names in the <c>data</c> array, or null if the answer isn't JSON with one.</summary>
     private static async Task<IReadOnlyList<string>?> ReadModelNamesAsync(
@@ -245,4 +341,23 @@ public sealed class ServerProbe
 
     private static string? ReadString(JsonElement element, string name) =>
         TryGet(element, name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    /// <summary>The words in the array <paramref name="name"/>, or null if there is no such array. Anything else in it
+    /// is left out.</summary>
+    private static IReadOnlyList<string>? ReadWords(JsonElement element, string name) =>
+        TryGet(element, name, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Select(ToWord).OfType<string>().ToList()
+            : null;
+
+    private static string? ReadWord(JsonElement element, string name) =>
+        TryGet(element, name, out var value) ? ToWord(value) : null;
+
+    /// <summary>A string, or <c>true</c> or <c>false</c> as text, as Ollama mixes them.</summary>
+    private static string? ToWord(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString(),
+        JsonValueKind.True => "true",
+        JsonValueKind.False => "false",
+        _ => null,
+    };
 }

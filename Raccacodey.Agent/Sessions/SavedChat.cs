@@ -20,6 +20,8 @@ namespace Raccacodey.Agent.Sessions;
 /// <paramref name="Notes"/>. Null in chats from before there were commands.</param>
 /// <param name="Processes">The background processes that the model was given and believes to be running. Null when
 /// there are none.</param>
+/// <param name="ReasoningEffort">The level that was chosen for this chat. Null when it uses that of the
+/// settings.</param>
 internal sealed record SavedSession(
     int SchemaVersion,
     Guid Id,
@@ -31,11 +33,21 @@ internal sealed record SavedSession(
     IReadOnlyList<string>? AddedFolders = null,
     IReadOnlyList<string>? Notes = null,
     ShellKind? Shell = null,
-    IReadOnlyList<SavedProcess>? Processes = null);
+    IReadOnlyList<SavedProcess>? Processes = null,
+    SavedReasoningEffort? ReasoningEffort = null);
 
 /// <param name="Id">That of a <see cref="BackgroundProcess"/>, which can be from an earlier run of the
 /// app.</param>
 internal sealed record SavedProcess(Guid Id, string Name);
+
+/// <summary>A reasoning effort that was chosen for one chat, with the server and model it was chosen for. It doesn't
+/// count for others, which may not have the level.</summary>
+/// <param name="Level">As in <see cref="ServerSettings.ReasoningEffort"/>, but never blank.</param>
+internal sealed record SavedReasoningEffort(string Level, string Url, string? Model = null)
+{
+    /// <summary>Whether it was chosen for the model of this server.</summary>
+    public bool IsFor(ServerSettings server) => Url == server.Url && Model == server.Model;
+}
 
 /// <summary>What <c>chat.json</c> holds. Both lists are needed, because neither can be made from the
 /// other: the messages have no reasoning or errors, and the turns don't have the text exactly as the

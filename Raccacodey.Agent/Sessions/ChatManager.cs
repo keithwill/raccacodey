@@ -26,6 +26,10 @@ public sealed class ChatManager
     // What servers said about images, by server and model. Only answers, so that a server that didn't say, or wasn't
     // running, is asked again.
     private readonly Dictionary<ServerSettings, bool> _vision = [];
+    // What servers last said about reasoning efforts, by server and model, with the number of the question. Also that a
+    // server didn't say, because each is asked again anyway.
+    private readonly Dictionary<ServerSettings, (int Question, ReasoningLevels? Levels)> _reasoningLevels = [];
+    private int _reasoningQuestions;
 
     public ChatManager(
         ChatStore store, SettingsStore settings, ServerClientFactory clients, ServerProbe probe, ToolSet tools,
@@ -40,6 +44,7 @@ public sealed class ChatManager
             clients.CreateCompletionClient,
             server => probe.GetContextSizeAsync(server),
             server => probe.GetVisionAsync(server),
+            server => probe.GetReasoningLevelsAsync(server),
             SystemPrompt.ReadInstructions))
     {
         // For as long as the app runs, like the manager.
@@ -169,11 +174,44 @@ public sealed class ChatManager
         await Task.WhenAny(Task.WhenAll(ending), Task.Delay(StopTimeout)).ConfigureAwait(false);
     }
 
+    /// <summary>Asks the server which reasoning efforts its model has, every time, because a local server can be
+    /// restarted with another model at the same address. Null when it doesn't say. Never fails.</summary>
+    public async Task<ReasoningLevels?> AskReasoningLevelsAsync(ServerSettings server)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        var key = server.ToKey();
+        int question;
+        lock (_gate) question = ++_reasoningQuestions;
+
+        var levels = await _dependencies.GetReasoningLevels(server).ConfigureAwait(false);
+        lock (_gate)
+        {
+            // A later question can have been answered in the meantime.
+            if (_reasoningLevels.TryGetValue(key, out var last) && last.Question > question) return last.Levels;
+            _reasoningLevels[key] = (question, levels);
+        }
+        return levels;
+    }
+
+    /// <summary>What <see cref="AskReasoningLevelsAsync"/> last found for the server and model, to show while it asks
+    /// again.</summary>
+    /// <param name="levels">Null if the server didn't say.</param>
+    /// <returns>False if there is no answer yet.</returns>
+    public bool TryGetReasoningLevels(ServerSettings server, out ReasoningLevels? levels)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        lock (_gate)
+        {
+            var isKnown = _reasoningLevels.TryGetValue(server.ToKey(), out var last);
+            levels = last.Levels;
+            return isKnown;
+        }
+    }
+
     /// <summary>Asks the server whether it takes images, once for each server and model.</summary>
     private async Task<bool?> GetVisionAsync(Func<ServerSettings, Task<bool?>> ask, ServerSettings server)
     {
-        // What the user entered as the context size makes no difference.
-        var key = server with { ContextSize = null };
+        var key = server.ToKey();
         lock (_gate)
         {
             if (_vision.TryGetValue(key, out var known)) return known;

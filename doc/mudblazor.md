@@ -12,6 +12,14 @@ Part of the [design](design.md). What MudBlazor's components do that surprised u
 
 - **Tab closes a `MudMenu`**, so the keyboard can't reach buttons in a row inside it. The folder menu is the browser's own popover instead, which is drawn above MudBlazor's messages and dialogs, so its errors are shown inside the menu.
 - **A menu opened with the mouse needs Escape twice** to close.
+- **`ActivatorContent` adds a second tab stop**, and the focus is lost when the menu closes. The menu for the [reasoning effort](reasoning-effort.md#the-button-in-the-composer) uses `Icon` and `AriaLabel` instead.
+- **An open menu that grows is placed wrongly**, because MudBlazor measures it in its old place, where the window's edge can make it narrower. The content of that menu has `width: max-content`, since the server's answer can make it larger while it is open.
+
+## Fields
+
+- **`MudSelect` shows a chosen item's content as it was at the render before**, so the field for the reasoning effort has a `ToStringFunc`. Otherwise it would show Medium when the server has just said that the level is On.
+- **The arrow keys choose in a `MudSelect` at once**, so Enter changes nothing, and the list then stays on screen. Handling `OpenChanged`, even with nothing to do, renders the form again and closes it.
+- **`MudAutocomplete` isn't done with a chosen value until `ValueChanged` is**, and then writes its text into the field again. The server form waits for the context size there, so choosing two models quickly on a slow server can briefly show the first name again. It doesn't wait for the reasoning efforts, which can take much longer.
 
 ## Buttons
 

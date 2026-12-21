@@ -6,7 +6,7 @@ Part of the [design](design.md). The README's [Subagents](../README.md#subagents
 
 There is one kind. `run_subagent` takes only a `prompt`.
 
-- It uses the same server, model, shell, folders and permissions as its session, and has every tool except `run_subagent` and `stop_subagent`.
+- It uses the same server, model, [reasoning effort](reasoning-effort.md), shell, folders and permissions as its session, and has every tool except `run_subagent` and `stop_subagent`.
 - **Its system prompt** is that of a new session, so the user's text or the built-in one, the folders, the shell and `AGENTS.md`. In place of the paragraph about handing out work comes another: it is a subagent, nobody can answer questions, and only what it gives to `subagent_result` is passed on.
 - **Its permission questions appear in the parent session**, marked as coming from the subagent. This differs from yamca, where subagents are allowed everything and never ask.
 - It finishes by calling `subagent_result`, a tool only it has. If it ends its reply without that, it gets one reminder. If it forgets again, its last message with text is passed on as an error.

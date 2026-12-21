@@ -19,13 +19,13 @@ public sealed class ServerClientFactory
     }
 
     /// <summary>A chat client for <paramref name="server"/>, using its model, or
-    /// <c>"local-model"</c> when that is blank.</summary>
+    /// <c>"local-model"</c> when that is blank, and its reasoning effort.</summary>
     public IChatCompletionClient CreateCompletionClient(ServerSettings server)
     {
         ArgumentNullException.ThrowIfNull(server);
 
         var model = string.IsNullOrWhiteSpace(server.Model) ? FallbackModel : server.Model;
-        return new OpenAIChatCompletionClient(CreateHttpClient(server), model);
+        return new OpenAIChatCompletionClient(CreateHttpClient(server), model, server.ReasoningEffort);
     }
 
     /// <summary>An <see cref="HttpClient"/> for <paramref name="server"/>: its URL with a trailing

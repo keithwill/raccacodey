@@ -64,6 +64,27 @@ public class SubagentSummaryTests : SubagentTests
     }
 
     [Test]
+    public async Task Subagent_AndItsSummary_UseTheReasoningEffortOfTheRun()
+    {
+        Chat.SetReasoningEffort("low");
+        // The subagent only starts after this.
+        Chat.Changed += () =>
+        {
+            if (Main.Requests.Count == 1 && Chat.ReasoningEffort == "low") Chat.SetReasoningEffort("high");
+        };
+        ScriptBigCall();
+        Sub.EnqueueText("The summary");
+        CallResult();
+
+        await RunAsync();
+
+        Assert.That(Sub.Requests, Has.Count.EqualTo(3));
+        Assert.That(Chat.ReasoningEffort, Is.EqualTo("high"));
+        // The one client that made every request.
+        Assert.That(Chats.ServersUsed.Select(server => server.ReasoningEffort), Is.EqualTo(new[] { "low" }));
+    }
+
+    [Test]
     public async Task InterruptionDuringASummary_DropsItAndAsksForItAgain()
     {
         ScriptBigCall();

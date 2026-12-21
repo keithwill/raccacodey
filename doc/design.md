@@ -11,6 +11,7 @@ This document says how it works and why. The [README](../README.md) says what a 
 | [Background processes](background-processes.md) | `start_process` and the others, the Processes page, stopping everything a command started |
 | [Subagent](subagent.md) | `run_subagent`, its card, the limit of requests, messages that interrupt it |
 | [Long chats](long-chats.md) | The context size, and summarizing a chat that fills it |
+| [Reasoning effort](reasoning-effort.md) | The level for a model and for a chat, and what servers report about levels |
 | [Theme and icon](theme.md) | The palette, its contrast, the icon and the empty states |
 | [PhotinoX](photinox.md) | The window, and what PhotinoX and WebView2 do that surprised us |
 | [MudBlazor](mudblazor.md) | What MudBlazor's components do that surprised us |
@@ -117,6 +118,7 @@ First run asks for a URL and optional API key, tests them, and lists the server'
 - The URL is tried as typed and with `/v1` added. What is saved is the URL that worked, with `http://` added if it was left out, but the field keeps the typed text.
 - A server that redirects `http` to `https` isn't handled. `HttpClient` drops the API key when it follows a redirect, so such an address typed without `https://` can fail with the message about the key.
 - The context size is read from the server when it reports one, or entered in the form. See [Long chats](long-chats.md#the-context-size).
+- The form also has the model's default [reasoning effort](reasoning-effort.md#the-server-form). A chat can have another, from a button in the composer.
 
 ## Images the user sends
 
@@ -144,10 +146,11 @@ An image can be pasted into the message box, or an image file dropped on it, and
 Everything is plain JSON and ordinary files, in the user's local app data folder (`%LOCALAPPDATA%\Raccacodey` on Windows):
 
 ```
-settings.json                server with its context size, permissions, allowed prefixes, shell, system prompt,
-                             whether to summarize, limit of requests, recent folders
+settings.json                server with its context size and reasoning effort, permissions, allowed prefixes, shell,
+                             system prompt, whether to summarize, limit of requests, recent folders
 raccacodey.lock              held while the app runs, so only one copy does
-sessions/<id>/session.json   title, folders, shell, dates, background processes the model believes to be running
+sessions/<id>/session.json   title, folders, shell, dates, background processes the model believes to be running,
+                             reasoning effort with the server and model it is for
 sessions/<id>/chat.json      messages of the main model, and what the chat showed, with the steps of its subagents and the summaries
 sessions/<id>/images/        images the user sent, named by their SHA-256
 sessions/<id>/scratch/

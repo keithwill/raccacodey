@@ -97,6 +97,8 @@ internal sealed class TestChats : IAsyncDisposable
     public ConcurrentQueue<ServerSettings> ServersUsed { get; } = [];
     public Func<ServerSettings, Task<int?>> ContextSize { get; set; } = _ => Task.FromResult<int?>(null);
     public Func<ServerSettings, Task<bool?>> Vision { get; set; } = _ => Task.FromResult<bool?>(null);
+    public Func<ServerSettings, Task<ReasoningLevels?>> Levels { get; set; } =
+        _ => Task.FromResult<ReasoningLevels?>(null);
 
     /// <summary>The replies for the chat that begins with this message. Chats that run at the same
     /// time each need their own.</summary>
@@ -126,6 +128,7 @@ internal sealed class TestChats : IAsyncDisposable
             },
             server => ContextSize(server),
             server => Vision(server),
+            server => Levels(server),
             _readInstructions))
         {
             StopTimeout = stopTimeout ?? TimeSpan.FromSeconds(30),

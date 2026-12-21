@@ -22,14 +22,19 @@ public sealed class OpenAIChatCompletionClient : IChatCompletionClient
 
     private readonly HttpClient _http;
     private readonly string _model;
+    private readonly string? _reasoningEffort;
     private readonly IReadOnlyList<string> _reasoningTags;
 
-    public OpenAIChatCompletionClient(HttpClient http, string model, IReadOnlyList<string>? reasoningTags = null)
+    /// <param name="reasoningEffort">Sent as <c>reasoning_effort</c> with each request. Null or blank leaves the
+    /// field out.</param>
+    public OpenAIChatCompletionClient(
+        HttpClient http, string model, string? reasoningEffort = null, IReadOnlyList<string>? reasoningTags = null)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         _http = http;
         _model = model;
+        _reasoningEffort = string.IsNullOrWhiteSpace(reasoningEffort) ? null : reasoningEffort;
         _reasoningTags = reasoningTags ?? ReasoningTagStripper.DefaultTags;
     }
 
@@ -265,7 +270,8 @@ public sealed class OpenAIChatCompletionClient : IChatCompletionClient
             Stream: true,
             msgDtos,
             toolDtos,
-            StreamOptions: new StreamOptionsDto(IncludeUsage: true));
+            StreamOptions: new StreamOptionsDto(IncludeUsage: true),
+            _reasoningEffort);
     }
 
     /// <summary>Build the <c>content</c> field for a message. Messages without images
@@ -364,7 +370,8 @@ public sealed class OpenAIChatCompletionClient : IChatCompletionClient
         bool Stream,
         IReadOnlyList<MessageDto> Messages,
         IReadOnlyList<ToolDto>? Tools,
-        StreamOptionsDto? StreamOptions);
+        StreamOptionsDto? StreamOptions,
+        string? ReasoningEffort);
 
     private sealed record StreamOptionsDto(bool IncludeUsage);
 

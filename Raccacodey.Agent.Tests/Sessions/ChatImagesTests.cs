@@ -165,6 +165,8 @@ public class ChatImagesTests
         Assert.That(await other.CheckImagesAsync(), Is.False);
         _chats.Settings = _chats.Settings with { Server = _chats.Settings.Server! with { ContextSize = 9000 } };
         Assert.That(await chat.CheckImagesAsync(), Is.False);
+        _chats.Settings = _chats.Settings with { Server = _chats.Settings.Server! with { ReasoningEffort = "high" } };
+        Assert.That(await chat.CheckImagesAsync(), Is.False);
         _chats.Settings = _chats.Settings with { Server = _chats.Settings.Server! with { Model = "vision" } };
         Assert.That(await chat.CheckImagesAsync(), Is.True);
 

@@ -16,13 +16,15 @@ public class ServerSettingsTests
         Assert.That(new ServerSettings("http://box/v1", ContextSize: saved).GetContextSize(), Is.EqualTo(expected));
 
     [Test]
-    public void OnlyTheEnteredSizeMakesNoDifferenceToTheServer()
+    public void OnlyTheEnteredSizeAndTheReasoningEffortMakeNoDifferenceToTheServer()
     {
-        var server = new ServerSettings("http://box/v1", "secret", "qwen", 8192);
+        var server = new ServerSettings("http://box/v1", "secret", "qwen", 8192, "high");
 
         Assert.Multiple(() =>
         {
             Assert.That(server.IsSameServer(server with { ContextSize = null }), Is.True);
+            Assert.That(server.IsSameServer(server with { ReasoningEffort = "low" }), Is.True);
+            Assert.That(server.IsSameServer(server with { ReasoningEffort = null }), Is.True);
             Assert.That(server.IsSameServer(server with { Url = "http://other/v1" }), Is.False);
             Assert.That(server.IsSameServer(server with { ApiKey = null }), Is.False);
             Assert.That(server.IsSameServer(server with { Model = "llama" }), Is.False);

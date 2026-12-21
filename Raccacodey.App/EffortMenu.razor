@@ -1,0 +1,77 @@
+@* The button in the composer with the reasoning effort of the chat, and its menu of levels. What they show is in
+   EffortChoices. It is rendered again whenever ChatView is, so it doesn't listen to the chat itself. *@
+@implements IDisposable
+@inject ChatManager Chats
+@inject SettingsStore Settings
+
+@{
+    var choices = GetChoices();
+}
+@* It opens upward, because below there is no room in the window. The tooltip would be in front of it. *@
+<MudTooltip Text="@choices.ButtonText" Placement="Placement.Top" Disabled="_isOpen">
+    <div class="effort">
+        <MudMenu Icon="@Icons.Material.Filled.Lightbulb" Size="Size.Small" Color="@(choices.IsOwn ? Color.Primary : Color.Default)"
+                 AriaLabel="@choices.ButtonText" Dense="true" AnchorOrigin="Origin.TopRight" TransformOrigin="Origin.BottomRight"
+                 OpenChanged="OnOpenChanged">
+            <div class="choices">
+                @foreach (var choice in choices.Choices)
+                {
+                    <MudMenuItem @key="@(choice.Level ?? "")" Icon="@(choice.IsChosen ? Icons.Material.Filled.Check : NoIcon)"
+                                 OnClick="() => Chat.SetReasoningEffort(choice.Level)"
+                                 role="menuitemradio" aria-checked="@(choice.IsChosen ? "true" : "false")">
+                        @choice.Name
+                        @if (choice.Remark is not null)
+                        {
+                            <span class="remark">@choice.Remark</span>
+                        }
+                    </MudMenuItem>
+                }
+                @if (choices.Note is not null)
+                {
+                    <div class="note" role="status">@choices.Note</div>
+                }
+            </div>
+        </MudMenu>
+    </div>
+</MudTooltip>
+
+@code {
+    /// <summary>As wide as the check mark, so that the names are in line.</summary>
+    private const string NoIcon = "<g></g>";
+
+    private bool _isOpen;
+
+    /// <summary>The parent renders this component again when the chat changes.</summary>
+    [Parameter, EditorRequired] public LiveChat Chat { get; set; } = null!;
+
+    protected override void OnInitialized() => Settings.Changed += OnSettingsChanged;
+
+    // Raised on any thread, see PermissionsForm.
+    private void OnSettingsChanged() => _ = Task.Run(() => InvokeAsync(StateHasChanged));
+
+    private EffortChoices GetChoices()
+    {
+        var server = Settings.Current.Server;
+        ReasoningLevels? levels = null;
+        var isAnswered = server is not null && Chats.TryGetReasoningLevels(server, out levels);
+        return new EffortChoices(Chat.ReasoningEffort, server?.ReasoningEffort, isAnswered, levels, Chat.IsRunning);
+    }
+
+    private void OnOpenChanged(bool isOpen)
+    {
+        _isOpen = isOpen;
+        // Not awaited, because the menu would only open after the answer.
+        if (isOpen) _ = AskAsync();
+    }
+
+    /// <summary>Asks for the levels each time, because a local server can have another model by now. The last answer
+    /// shows meanwhile.</summary>
+    private async Task AskAsync()
+    {
+        if (Settings.Current.Server is not { } server) return;
+        await Chats.AskReasoningLevelsAsync(server);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Settings.Changed -= OnSettingsChanged;
+}

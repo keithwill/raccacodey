@@ -29,6 +29,8 @@ public sealed class LiveChat : ISubagentHost
     private readonly ChatNotes _notes;
     // What the model was last told, in the system prompt or a note.
     private ShellKind? _shell;
+    // Kept while another server or model is in the settings, where it doesn't count.
+    private SavedReasoningEffort? _reasoningEffort;
     private readonly ChatProcesses _processes;
     private DateTimeOffset _updated;
     // Shares _gate.
@@ -86,6 +88,7 @@ public sealed class LiveChat : ISubagentHost
         _notes = new ChatNotes(session.Notes);
         _saver = CreateSaver(chat.Messages);
         _shell = session.Shell;
+        _reasoningEffort = session.ReasoningEffort;
         _processes = new ChatProcesses(dependencies.Processes.GetStatus, session.Processes);
         _turns.AddRange(chat.Turns.Select(turn => turn.ToTurn()));
         if (chat.Turns.Count > 0) _subagent.AddNotesAboutInterrupted(chat.Turns[^1]);
@@ -183,6 +186,22 @@ public sealed class LiveChat : ISubagentHost
     public int? MaxContextTokens
     {
         get { lock (_gate) return _meter.MaxTokens; }
+    }
+
+    /// <summary>The reasoning effort that was chosen for this chat, or null when it uses that of the settings. One that
+    /// was chosen for another server or model than that of the settings doesn't count, but does again when that
+    /// comes back.</summary>
+    public string? ReasoningEffort
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _dependencies.GetSettings().Server is { } server && _reasoningEffort?.IsFor(server) == true
+                    ? _reasoningEffort.Level
+                    : null;
+            }
+        }
     }
 
     /// <summary>Why the chat couldn't be saved the last time. Null when it is saved.</summary>
@@ -300,7 +319,8 @@ public sealed class LiveChat : ISubagentHost
             if (!CanSummarizeNow()) return Task.FromResult<string?>(null);
 
             var turn = _turns[^1];
-            run = _slot.Start(token => RunSummaryAsync(turn, token));
+            var effort = _reasoningEffort;
+            run = _slot.Start(token => RunSummaryAsync(turn, effort, token));
         }
         RaiseListItemChanged();
         return run;
@@ -378,6 +398,22 @@ public sealed class LiveChat : ISubagentHost
         RaiseListItemChanged();
     }
 
+    /// <summary>Chooses a reasoning effort for this chat, with the server and model in the settings, or goes back to that
+    /// of the settings for null or blank. A run that has started goes on with the one it has. Does nothing without a
+    /// server.</summary>
+    public void SetReasoningEffort(string? level)
+    {
+        lock (_gate)
+        {
+            if (_dependencies.GetSettings().Server is not { } server) return;
+            if (!string.IsNullOrWhiteSpace(level)) _reasoningEffort = new(level, server.Url, server.Model);
+            // One for another model stays, because this model didn't use it anyway.
+            else if (_reasoningEffort?.IsFor(server) == true) _reasoningEffort = null;
+        }
+        if (HasStarted) Save(includingChat: false);
+        Changed?.Invoke();
+    }
+
     /// <summary>Like <see cref="Stop"/>. The task ends once the turn has been saved for the last
     /// time.</summary>
     internal Task StopAsync() => _slot.StopAsync();
@@ -432,7 +468,10 @@ public sealed class LiveChat : ISubagentHost
             // Taken here, because a folder added from now on gets a note, and mustn't be in the system
             // prompt as well.
             string[] addedFolders = [.. _folders.Added];
-            run = _slot.Start(token => RunAsync(turn, message, images, removedImages, addedFolders, shell, token));
+            // Also taken here, so that a change from now on only counts for the next run.
+            var effort = _reasoningEffort;
+            run = _slot.Start(token => RunAsync(
+                turn, message, images, removedImages, addedFolders, shell, effort, token));
         }
         RaiseListItemChanged();
         return run;
@@ -440,7 +479,8 @@ public sealed class LiveChat : ISubagentHost
 
     private async Task RunAsync(
         ChatTurn turn, string? message, IReadOnlyList<ChatImage>? images, IReadOnlyList<ChatImage>? removedImages,
-        IReadOnlyList<string> addedFolders, Shell shell, CancellationToken cancellationToken)
+        IReadOnlyList<string> addedFolders, Shell shell, SavedReasoningEffort? effort,
+        CancellationToken cancellationToken)
     {
         ToolContext? context = null;
         TurnCompletionReason? completion = null;
@@ -455,7 +495,7 @@ public sealed class LiveChat : ISubagentHost
                     _dependencies.ReadInstructions));
 
             _dependencies.Store.CreateScratchFolder(Id);
-            var server = _dependencies.GetSettings().Server ?? throw new InvalidOperationException(NoServerError);
+            var server = GetRunServer(effort);
             var run = new TurnRun(turn, workingFolder, shell, _dependencies.CreateClient(server));
             context = _tools.Create(
                 run, turn,
@@ -501,12 +541,13 @@ public sealed class LiveChat : ISubagentHost
     }
 
     /// <summary>Lets the model summarize the chat, as the user asked, and puts the summary on the turn.</summary>
-    private async Task<string?> RunSummaryAsync(ChatTurn turn, CancellationToken cancellationToken)
+    private async Task<string?> RunSummaryAsync(
+        ChatTurn turn, SavedReasoningEffort? effort, CancellationToken cancellationToken)
     {
         string? error = null;
         try
         {
-            var server = _dependencies.GetSettings().Server ?? throw new InvalidOperationException(NoServerError);
+            var server = GetRunServer(effort);
             _meter.StartRun(server);
             await _main.SummarizeAsync(turn, _dependencies.CreateClient(server), cancellationToken).ConfigureAwait(false);
         }
@@ -528,6 +569,14 @@ public sealed class LiveChat : ISubagentHost
         }
         RaiseListItemChanged();
         return error;
+    }
+
+    /// <summary>The server in the settings, with the reasoning effort that the whole run uses.</summary>
+    /// <param name="effort">The chat's own when the run started, which wins over that of the settings.</param>
+    private ServerSettings GetRunServer(SavedReasoningEffort? effort)
+    {
+        var server = _dependencies.GetSettings().Server ?? throw new InvalidOperationException(NoServerError);
+        return effort?.IsFor(server) == true ? server with { ReasoningEffort = effort.Level } : server;
     }
 
     /// <param name="cancellationToken">Only heeded until files are touched, so that no turn is left half
@@ -671,7 +720,8 @@ public sealed class LiveChat : ISubagentHost
             _folders.Added.Count > 0 ? [.. _folders.Added] : null,
             Notes: null,
             _shell,
-            _processes.ToSaved()),
+            _processes.ToSaved(),
+            _reasoningEffort),
         includingChat ? [.. _turns] : null);
 
     private void OnFoldersChanged()

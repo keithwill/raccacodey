@@ -358,4 +358,201 @@ public class ServerProbeTests
         Assert.That(await Vision(ServerWith()), Is.Null);
         Assert.That(await Vision(new FakeHttpMessageHandler((_, _) => throw new HttpRequestException("off"))), Is.Null);
     }
+
+    // Reasoning levels
+
+    private static Task<ReasoningLevels?> Levels(HttpMessageHandler handler, string? model = "qwen") =>
+        Probe(handler).GetReasoningLevelsAsync(new ServerSettings("http://box:8080/v1", "sk-abc", model));
+
+    /// <summary>Checks the levels, written with spaces between them, and the rest of the answer.</summary>
+    private static void AssertLevels(ReasoningLevels? actual, string levels, string? defaultLevel = null, bool isSwitch = false)
+    {
+        Assert.That(actual, Is.Not.Null);
+        Assert.That(string.Join(' ', actual!.Levels), Is.EqualTo(levels));
+        Assert.That(actual.Default, Is.EqualTo(defaultLevel));
+        Assert.That(actual.IsSwitch, Is.EqualTo(isSwitch));
+    }
+
+    // As llama.cpp's get_res_props writes it.
+    [TestCase("""{"supports_tools":true,"supports_reasoning_effort":true,"reasoning_effort_levels":["low","medium","high"],"reasoning_effort_rejected":[]}""", "none low medium high")]
+    [TestCase("""{"supports_reasoning_effort":true,"reasoning_effort_levels":["none","low","max"]}""", "none low max")]
+    [TestCase("""{"supports_tools":true,"supports_reasoning_effort":false,"reasoning_effort_levels":[]}""", "none")]
+    public async Task Levels_LlamaCpp(string caps, string expected)
+    {
+        var handler = ServerWith(("/props", () => Answer(
+            $$"""{"default_generation_settings":{"n_ctx":8192},"chat_template_caps":{{caps}},"modalities":{"vision":false} }""")));
+
+        AssertLevels(await Levels(handler), expected);
+        Assert.That(Asked(handler), Is.EqualTo(new[] { "http://box:8080/props?model=qwen&autoload=false" }));
+        Assert.That(handler.Requests[0].Headers.Authorization?.Parameter, Is.EqualTo("sk-abc"));
+    }
+
+    [TestCase("""{"chat_template_caps":{"supports_reasoning_effort":true,"reasoning_effort_levels":[]}}""", TestName = "Levels_LlamaCpp_FailedTest_IsUnknown")]
+    [TestCase("""{"chat_template_caps":{"supports_reasoning_effort":true}}""", TestName = "Levels_LlamaCpp_BeforeTheList_IsUnknown")]
+    [TestCase("""{"chat_template_caps":{}}""", TestName = "Levels_LlamaCpp_NoCaps_IsUnknown")]
+    [TestCase("""{"chat_template_caps":{"reasoning_effort_levels":"high"}}""", TestName = "Levels_LlamaCpp_NotAList_IsUnknown")]
+    [TestCase("""{"chat_template_caps":{"reasoning_effort_levels":[1,null]}}""", TestName = "Levels_LlamaCpp_NoNames_IsUnknown")]
+    public async Task Levels_LlamaCpp_Unknown(string props)
+    {
+        Assert.That(await Levels(ServerWith(("/props", () => Answer(props)))), Is.Null);
+    }
+
+    private const string TakesEffort = "\"supported_parameters\":[\"max_tokens\",\"reasoning\",\"reasoning_effort\",\"tools\"]";
+    private const string TakesNoEffort = "\"supported_parameters\":[\"max_tokens\",\"tools\"]";
+
+    private static FakeHttpMessageHandler OpenRouter(string fields) => ServerWith(("/v1/models", () => Answer(
+        $$"""{"data":[{"id":"other","supported_parameters":[]},{"id":"qwen","context_length":131072,{{fields}} }]}""")));
+
+    [TestCase("""{"mandatory":false,"default_enabled":true,"supported_efforts":["max","high","low","none"],"default_effort":"high"}""",
+        "none low high max", "high", TestName = "Levels_OpenRouter_AreSorted")]
+    [TestCase("""{"mandatory":false,"default_enabled":false,"supported_efforts":["high","none"],"default_effort":"high"}""",
+        "none high", "none", TestName = "Levels_OpenRouter_OffByDefault")]
+    [TestCase("""{"mandatory":false,"supported_efforts":null,"default_effort":"medium"}""",
+        "none minimal low medium high xhigh max", "medium", TestName = "Levels_OpenRouter_Null_IsAll")]
+    [TestCase("""{"mandatory":true,"supported_efforts":null,"default_effort":null}""",
+        "minimal low medium high xhigh max", null, TestName = "Levels_OpenRouter_NullAndMandatory_IsAllButOff")]
+    [TestCase("""{"mandatory":true}""", "", null, TestName = "Levels_OpenRouter_Missing_IsNone")]
+    [TestCase("""{"mandatory":true,"supported_efforts":[]}""", "", null, TestName = "Levels_OpenRouter_Empty_IsNone")]
+    public async Task Levels_OpenRouter(string reasoning, string expected, string? defaultLevel)
+    {
+        var handler = OpenRouter($"{TakesEffort},\"reasoning\":{reasoning}");
+
+        AssertLevels(await Levels(handler), expected, defaultLevel);
+        Assert.That(handler.Requests, Has.Count.EqualTo(2), "it stops at the first that says something");
+    }
+
+    [TestCase(TakesNoEffort)]
+    [TestCase(TakesNoEffort + ",\"reasoning\":{\"mandatory\":false,\"supported_efforts\":null}")]
+    public async Task Levels_OpenRouter_WithoutTheParameter_AreNone(string fields)
+    {
+        AssertLevels(await Levels(OpenRouter(fields)), "");
+    }
+
+    [TestCase(TakesEffort, TestName = "Levels_OpenRoutersRouter_IsUnknown")]
+    [TestCase("\"max_model_len\":32768", TestName = "Levels_VLlm_IsUnknown")]
+    [TestCase("\"reasoning\":{}", TestName = "Levels_ReasoningFromAnotherServer_IsUnknown")]
+    [TestCase(TakesEffort + ",\"reasoning\":{\"supported_efforts\":\"high\"}", TestName = "Levels_OpenRouter_NotAList_IsUnknown")]
+    public async Task Levels_Models_Unknown(string fields)
+    {
+        Assert.That(await Levels(OpenRouter(fields)), Is.Null);
+    }
+
+    [TestCase("""{"values":[false,"low","medium","high"],"default":"medium"}""", "none low medium high", "medium", false)]
+    [TestCase("""{"values":[true,false],"default":true}""", "none medium", "medium", true)]
+    [TestCase("""{"values":[true,false],"default":false}""", "none medium", "none", true)]
+    public async Task Levels_Ollama(string thinking, string expected, string? defaultLevel, bool isSwitch)
+    {
+        var handler = ServerWith(("/api/show", () => Answer(
+            $$"""{"details":{"family":"qwen3"},"capabilities":["completion","thinking"],"thinking":{{thinking}} }""")));
+
+        AssertLevels(await Levels(handler, "qwen3:8b"), expected, defaultLevel, isSwitch);
+        Assert.That(handler.Requests[^1].Method, Is.EqualTo(HttpMethod.Post));
+        Assert.That(handler.Requests[^1].Content!.Headers.ContentType!.MediaType, Is.EqualTo("application/json"));
+        Assert.That(handler.RequestBodies[^1], Is.EqualTo("""{"model":"qwen3:8b"}"""));
+    }
+
+    [TestCase("""{"capabilities":["completion"]}""")]
+    [TestCase("""{"thinking":null}""")]
+    [TestCase("""{"thinking":true}""")]
+    [TestCase("""{"thinking":{"values":null,"default":true}}""")]
+    public async Task Levels_Ollama_Unknown(string body)
+    {
+        Assert.That(await Levels(ServerWith(("/api/show", () => Answer(body)))), Is.Null);
+    }
+
+    private const string LmStudioModels = """
+        {"models":[
+          {"type":"llm","key":"openai/gpt-oss-20b","loaded_instances":[{"id":"my-gpt","config":{"context_length":4096}}],
+           "capabilities":{"vision":false,"trained_for_tool_use":true,"reasoning":{"allowed_options":["low","medium","high"],"default":"low"}}},
+          {"type":"llm","key":"google/gemma-4-26b-a4b","loaded_instances":[],
+           "capabilities":{"vision":true,"trained_for_tool_use":true,"reasoning":{"allowed_options":["off","on"],"default":"on"}}},
+          {"type":"llm","key":"deepseek-r1","loaded_instances":[],
+           "capabilities":{"vision":false,"trained_for_tool_use":true,"reasoning":{"allowed_options":["on"],"default":"on"}}},
+          {"type":"llm","key":"llama-3","loaded_instances":[],"capabilities":{"vision":false,"trained_for_tool_use":true}},
+          {"type":"embedding","key":"nomic","loaded_instances":[]}]}
+        """;
+
+    [TestCase("openai/gpt-oss-20b", "low medium high", "low", false)]
+    [TestCase("my-gpt", "low medium high", "low", false)]
+    [TestCase("google/gemma-4-26b-a4b", "none medium", "medium", true)]
+    [TestCase("deepseek-r1", "", "medium", true)]
+    [TestCase("llama-3", "", null, false)]
+    public async Task Levels_LmStudio(string model, string expected, string? defaultLevel, bool isSwitch)
+    {
+        var handler = ServerWith(("/api/v1/models", () => Answer(LmStudioModels)));
+
+        AssertLevels(await Levels(handler, model), expected, defaultLevel, isSwitch);
+    }
+
+    [TestCase("nomic")]
+    [TestCase("not-there")]
+    public async Task Levels_LmStudio_Unknown(string model)
+    {
+        Assert.That(await Levels(ServerWith(("/api/v1/models", () => Answer(LmStudioModels))), model), Is.Null);
+    }
+
+    [Test]
+    public async Task Levels_AsksInOrder_WithTheModelEscaped()
+    {
+        var handler = ServerWith();
+
+        Assert.That(await Levels(handler, "org/a b&c:Q4"), Is.Null);
+        Assert.That(handler.Requests.Select(r => $"{r.Method} {r.RequestUri!.AbsoluteUri}"), Is.EqualTo(new[]
+        {
+            "GET http://box:8080/props?model=org%2Fa%20b%26c%3AQ4&autoload=false",
+            "GET http://box:8080/v1/models",
+            "POST http://box:8080/api/show",
+            "GET http://box:8080/api/v1/models",
+        }));
+    }
+
+    [TestCase(null)]
+    [TestCase(" ")]
+    public async Task Levels_WithoutAModel_OnlyAsksWhatNeedsNone(string? model)
+    {
+        var handler = ServerWith();
+
+        Assert.That(await Levels(handler, model), Is.Null);
+        Assert.That(Asked(handler), Is.EqualTo(new[] { "http://box:8080/props", "http://box:8080/v1/models" }));
+    }
+
+    [Test]
+    public async Task Levels_WithoutAModel_AreThoseOfTheOnlyOne()
+    {
+        const string model = """{"id":"a","reasoning":{"supported_efforts":["high","low"]}}""";
+
+        AssertLevels(await Levels(ServerWith(("/v1/models", () => Answer($$"""{"data":[{{model}}]}"""))), null), "low high");
+        Assert.That(await Levels(ServerWith(("/v1/models", () => Answer($$"""{"data":[{{model}},{{model}}]}"""))), null), Is.Null);
+    }
+
+    [TestCase("<html></html>")]
+    [TestCase("[]")]
+    [TestCase("null")]
+    [TestCase("""{"chat_template_caps":7,"data":[1,null],"thinking":"high","models":[[],{"key":"qwen","capabilities":[]}]}""")]
+    [TestCase("""{"data":{},"thinking":{"values":{}},"models":{}}""")]
+    public async Task Levels_AreUnknown_WhenTheAnswersAreNonsense(string body)
+    {
+        var handler = FakeHttpMessageHandler.ReturnsOk(body);
+
+        Assert.That(await Levels(handler), Is.Null);
+        Assert.That(handler.Requests, Has.Count.EqualTo(4));
+    }
+
+    [Test]
+    public async Task Levels_AreUnknown_WhenTheServerIsOff()
+    {
+        Assert.That(await Levels(new FakeHttpMessageHandler((_, _) => throw new HttpRequestException("off"))), Is.Null);
+    }
+
+    [Test]
+    public void Levels_Cancelled_Throws()
+    {
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        var handler = new FakeHttpMessageHandler((_, ct) => Task.FromCanceled<HttpResponseMessage>(ct));
+
+        Assert.That(
+            () => Probe(handler).GetReasoningLevelsAsync(new ServerSettings("http://box/v1"), cancelled.Token),
+            Throws.InstanceOf<OperationCanceledException>());
+    }
 }

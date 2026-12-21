@@ -9,7 +9,8 @@ namespace Raccacodey.Agent.Storage;
 /// </summary>
 public sealed class SettingsStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    /// <summary>How the file is written and read. Internal so that unit tests can read one without the disk.</summary>
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,

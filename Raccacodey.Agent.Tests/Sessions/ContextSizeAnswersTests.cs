@@ -105,6 +105,16 @@ public class ContextSizeAnswersTests
     }
 
     [Test]
+    public void AnotherReasoningEffortDoesNotMakeItAnotherServer()
+    {
+        var answers = new ContextSizeAnswers();
+        answers.Answer(First, answers.Ask(First), 16000);
+        answers.Ask(First with { ReasoningEffort = "high" });
+
+        Assert.That(answers.Get(null, First with { ReasoningEffort = "low" }), Is.EqualTo(16000));
+    }
+
+    [Test]
     public void TheRunsServerCountsWhenTheUserChoosesAnother()
     {
         var answers = new ContextSizeAnswers();
